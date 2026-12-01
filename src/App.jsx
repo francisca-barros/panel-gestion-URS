@@ -1892,6 +1892,15 @@ const SEG_CSS = `.seg{--bg: #FFFFFF; --panel: #EDF0F5; --card: #FFFFFF; --ink: #
 .seg .pill.sin{background: var(--accent); color: var(--onaccent); border-color: var(--accent);}
 .seg .pill.vie{background: var(--alert); color: var(--onalert); border-color: var(--alert);}
 .seg .pill.ok{background: var(--okbg); color: var(--ok); border-color: var(--ok);}
+.seg .gsec{--sc: #1D3557; --sci: #FFFFFF; border: 1px solid color-mix(in srgb, var(--sc) 35%, var(--line)); border-left: 8px solid var(--sc); border-radius: 10px; padding: 14px 16px 16px; margin: 0 0 26px; background: color-mix(in srgb, var(--sc) 5%, var(--bg));}
+.seg .gsec-res{--sc: #1D3557;} .seg .gsec-sem{--sc: #1F7A4D;} .seg .gsec-av{--sc: #B45F06;} .seg .gsec-et{--sc: #5B3A99;}
+@media (prefers-color-scheme: dark){.seg .gsec{--sci: #0D1124;} .seg .gsec-res{--sc: #8FB0FF;} .seg .gsec-sem{--sc: #4FD08A;} .seg .gsec-av{--sc: #F2A24B;} .seg .gsec-et{--sc: #B79CF2;}}
+.seg .gsec > h2:first-child{background: var(--sc); color: var(--sci); margin: -14px -16px 14px; padding: 9px 16px; border-radius: 2px 8px 0 0; text-align: left; display: flex; align-items: center;}
+.seg .gnum{display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 7px; border-radius: 14px; background: var(--sci); color: var(--sc); font-weight: 800; font-size: 15px; margin-right: 10px; flex: none;}
+.seg h2 .gsub{background: var(--sc); color: var(--sci); height: 24px; font-size: 13px;}
+.seg .gsec > h2:first-child .gnum{background: var(--sci); color: var(--sc);}
+.seg button.kpi{display: block; width: 100%; text-align: left; cursor: pointer; font: inherit; color: inherit; border: 1px solid var(--line);} .seg button.kpi:hover{border-color: var(--primary);} .seg button.kpi[aria-pressed="true"]{outline: 3px solid var(--primary);} .seg button.kpi small{display: block; margin-top: 4px; font-size: 11px; font-weight: 700; color: var(--primary);}
+.seg .tag-ronda{background: color-mix(in srgb, #5B3A99 16%, var(--bg)); color: var(--ink); border: 1.5px solid #5B3A99;}
 .seg .tag{font-size: 12px; font-weight: 700; background: var(--secondary); color: #FFFFFF; padding: 2px 8px; border-radius: 4px;}
 .seg .actions{display: flex; flex-wrap: wrap; gap: 8px;}
 .seg .empty{padding: 24px; text-align: center; background: var(--panel); border: 1px dashed var(--line);}
@@ -2070,6 +2079,24 @@ const SEG_SEM_PESOS = { lic: 0.2, adj: 0.3, ob: 0.5 };
 function segTramo(v) { return v >= 90 ? ["e", "★"] : v >= 60 ? ["v", "✔"] : v >= 30 ? ["a", "▲"] : ["r", "✖"]; }
 // Grupos de programa para filtrar. PMU y PMB incluyen sus líneas (según definición de gabinete); IRAL cruza ambos (PMU Tradicional y PMB Tradicional)
 const SEG_GRUPOS_PROG = ["PMU", "PMB", "IRAL", "PTRAC", "FRC", "PREAVS", "PRBIPE", "Otros"];
+// Etiqueta de la ronda de asignación (las rondas de Chile Despega ya tienen su propia etiqueta)
+function segRondaEtq(p) {
+  const raw = (p.ronda_asignacion || "").trim(), r = segNorm(raw);
+  if (!r || r.startsWith("anterior") || r === "eliminado" || r.includes("chile despega")) return null;
+  if (r.startsWith("1")) return "1° Asignación"; if (r.startsWith("2")) return "2° Asignación";
+  if (r.includes("catastrofe")) return "Catástrofe lluvias 2026"; if (r.includes("traspaso gore")) return "Traspaso GORE Araucanía";
+  return raw;
+}
+function segRondaNombre(raw) {
+  const r = segNorm(raw || "");
+  if (r.includes("chile despega")) return r.includes("1era") ? "Chile Despega · 1ª tanda" : r.includes("2da") ? "Chile Despega · 2ª tanda" : raw;
+  return segRondaEtq({ ronda_asignacion: raw }) || raw;
+}
+// Rondas presentes en una lista de proyectos, con su cantidad (sin las vacías ni «Eliminado»)
+function segRondasDe(lista) {
+  const c = {}; for (const x of lista) { const r = (x.p.ronda_asignacion || "").trim(); if (!r || segNorm(r) === "eliminado") continue; c[r] = (c[r] || 0) + 1; }
+  return Object.entries(c).map(([r, n]) => ({ r, n, nom: segRondaNombre(r) })).sort((a, b) => a.nom.localeCompare(b.nom, "es"));
+}
 function segEsIRAL(p) { const pr = segNorm(p.programa || ""); return pr === "tradicional" || pr === "pmb tradicional" || pr.includes("iral"); }
 function segGrupoProg(p) { // grupo exclusivo (sin IRAL, que es transversal)
   const pr = segNorm(p.programa || ""), plan = segNorm(p.plan_listado || "");
@@ -2908,6 +2935,10 @@ function SeguimientoInner() {
   const [fTransf, setFTransf] = useState("todas"); // todas | con | sin | nd
   const [fProg, setFProg] = useState(""); // filtro por programa del resumen
   const [prg, setPrg] = useState(""); // filtro por programa de la vista de región
+  const [rdReg, setRdReg] = useState(""); // vista de región: filtro por ronda de asignación
+  const [fRonda, setFRonda] = useState(""); // resumen de gabinete: filtro por ronda de asignación
+  const [listaAct, setListaAct] = useState(""); // gabinete: lista de proyectos según estado de actualización (todos|ok|vie|sin)
+  const [laReg, setLaReg] = useState(""); const [laCom, setLaCom] = useState(""); const [laRonda, setLaRonda] = useState(""); const [laQ, setLaQ] = useState(""); const [laLim, setLaLim] = useState(40);
   const [cdReg, setCdReg] = useState(false); // vista de región: solo proyectos Chile Despega
   const [semTanda, setSemTanda] = useState("todas"); // todas | 1 | 2
   const [semReg, setSemReg] = useState(""); // región del semáforo por comuna
@@ -3075,7 +3106,7 @@ function SeguimientoInner() {
     const okAp = (x, ap) => ap === "todas" || segGrupoAprob(x.p) === ap;
     const okTr = (x, tr) => tr === "todas" || segGrupoTransf(x.p) === tr;
     const claveCom = (x) => x.p.region_id + "|" + x.p.comuna;
-    const antesCom = baseT.filter(x => okAp(x, fAprob) && okTr(x, fTransf) && segCumpleProg(x.p, fProg));
+    const antesCom = baseT.filter(x => okAp(x, fAprob) && okTr(x, fTransf) && segCumpleProg(x.p, fProg) && (!fRonda || x.p.ronda_asignacion === fRonda));
     const tablaItems = fCom ? antesCom.filter(x => claveCom(x) === fCom) : antesCom;
     // comunas disponibles (con los filtros de aprobación y transferencia ya aplicados), agrupadas por región
     const comunasPorReg = {};
@@ -3096,9 +3127,9 @@ function SeguimientoInner() {
     const transfTotal = conT.reduce((a, x) => a + (Number(x.p.transf_ano_actual) || 0), 0);
     const regsOrd = SEG_ORDEN.filter(id => porT[id].t > 0).sort((a, b) => porT[b].m - porT[a].m);
     const etapasRes = [...(TT.pa ? [`Por aprobar ${TT.pa} (${mm(TT.mPa)})`] : []), ...(TT.sin ? [`Sin actualizar ${TT.sin} (${mm(TT.mSin)})`] : []), ...SEG_ETAPAS.filter(e => totEtN(e.id) > 0).map(e => `${e.n} ${totEtN(e.id)} (${mm(totEtM(e.id))})`)];
-    const hayFiltro = fAprob !== "todas" || fTransf !== "todas" || !!fProg;
+    const hayFiltro = fAprob !== "todas" || fTransf !== "todas" || !!fProg || !!fRonda;
     const CD_ETQ = { todos: "todos (asignados y por asignar)", asignados: "ya asignados", transferidos: "ya transferidos" };
-    const descFiltro = [fAprob === "post" ? "aprobados desde el 11-03-2026" : fAprob === "pre" ? "aprobados antes del 11-03-2026" : fAprob === "nd" ? "sin fecha de aprobación ni ronda" : null, fTransf === "con" ? "transferidos este año" : fTransf === "sin" ? "no transferidos este año" : null, fProg ? "programa " + fProg : null].filter(Boolean).join(" · ");
+    const descFiltro = [fAprob === "post" ? "aprobados desde el 11-03-2026" : fAprob === "pre" ? "aprobados antes del 11-03-2026" : fAprob === "nd" ? "sin fecha de aprobación ni ronda" : null, fTransf === "con" ? "transferidos este año" : fTransf === "sin" ? "no transferidos este año" : null, fProg ? "programa " + fProg : null, fRonda ? "ronda: " + segRondaNombre(fRonda) : null].filter(Boolean).join(" · ");
     const descTodo = [cdModo ? "Chile Despega: " + CD_ETQ[cdModo] : "todos los proyectos", descFiltro, hayComuna ? "comuna de " + nomCom : null].filter(Boolean).join(" · ");
     const nSR = itemsSR.filter(x => x.p.chile_despega).length;
     // Semáforo Chile Despega: se recalcula en vivo con lo que hay en el panel (todos los Chile Despega, incluidos los «por aprobar»)
@@ -3183,13 +3214,16 @@ function SeguimientoInner() {
         <SemTh col="adj" title="Adjudicado o más avanzado">Adjudicado</SemTh>
         <SemTh col="ob" title="Obras iniciadas">Obras iniciadas</SemTh>
         <th title="Proyectos sin actualizar">Act.</th></tr></thead>);
+    const conSem = esGab && verSem; const sNum = { sem: 2, av: conSem ? 3 : 2, et: conSem ? 4 : 3 };
+    const abrirLista = (k) => { setListaAct(v => v === k ? "" : k); setLaReg(""); setLaCom(""); setLaRonda(""); setLaQ(""); setLaLim(40); setTimeout(() => { const el = document.getElementById("seg-lista-act"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120); };
     return (
       <>
+        <section className="gsec gsec-res" aria-labelledby="gs-res">
+        <h2 id="gs-res"><span className="gnum" aria-hidden="true">1</span>Resumen general</h2>
         <div className="kpis">
-          <div className="kpi"><b>{T.t}</b><span>proyectos en seguimiento</span></div>
-          <div className="kpi"><b>{T.ok}</b><span>actualizados (en los últimos {SEG_DIAS_DESACTUALIZADO} días)</span></div>
-          <div className="kpi"><b>{T.vie}</b><span>desactualizados (más de {SEG_DIAS_DESACTUALIZADO} días sin anotar)</span></div>
-          <div className="kpi"><b>{T.sin}</b><span>sin actualizar (nunca anotados)</span></div>
+          {[["todos", T.t, "proyectos en seguimiento"], ["ok", T.ok, `actualizados (en los últimos ${SEG_DIAS_DESACTUALIZADO} días)`], ["vie", T.vie, `desactualizados (más de ${SEG_DIAS_DESACTUALIZADO} días sin anotar)`], ["sin", T.sin, "sin actualizar (nunca anotados)"]].map(([k, n, t]) => (
+            <button key={k} type="button" className="kpi" aria-pressed={listaAct === k} title="Ver la lista de estos proyectos" onClick={() => abrirLista(k)}><b>{n}</b><span>{t}</span><small>{listaAct === k ? "Ocultar lista ▲" : "Ver lista ▼"}</small></button>
+          ))}
         </div>
         <div className="actions" style={{ marginBottom: 6 }}>
           <button type="button" className="btn main" onClick={() => setHoja({ tipo: "carga" })}>＋ Cargar desde Excel</button>
@@ -3202,8 +3236,61 @@ function SeguimientoInner() {
           <button type="button" className="btn sm" style={{ fontSize: 12, padding: "3px 10px", minHeight: 30 }} onClick={() => setHoja({ tipo: "limpieza" })}>Limpiar con Resumen financiero</button>
           {retirados.length > 0 && <button type="button" className="btn sm" style={{ fontSize: 12, padding: "3px 10px", minHeight: 30 }} onClick={() => { setDrill("__ret"); setFlt("ret"); }}>Retirados ({retirados.length})</button>}
         </div>
-        {esGab && verSem && <div id="seg-semaforo" style={{ marginBottom: 22 }}>
-          <h2>Semáforo Chile Despega · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}</h2>
+        {listaAct && (() => {
+          const LA_TIT = { todos: "Todos los proyectos en seguimiento", ok: "Proyectos actualizados", vie: "Proyectos desactualizados", sin: "Proyectos sin actualizar (nunca anotados)" };
+          const base = activos.filter(x => listaAct === "todos" || x.est === listaAct);
+          const regs = SEG_ORDEN.map(id => [id, base.filter(x => x.p.region_id === id).length]).filter(([, n]) => n > 0);
+          const delaReg = base.filter(x => !laReg || x.p.region_id === laReg);
+          const comunasL = [...new Set(delaReg.map(x => x.p.comuna))].sort((a, b) => a.localeCompare(b, "es"));
+          const qn = segNorm(laQ.trim());
+          const dias = (x) => (x.cur ? segDias(x.cur.fecha) : 1e9);
+          const lista = delaReg.filter(x => (!laCom || x.p.comuna === laCom) && (!laRonda || x.p.ronda_asignacion === laRonda) && (!qn || segNorm(`${x.p.nombre} ${x.p.comuna} ${x.p.codigo || ""}`).includes(qn)))
+            .sort((a, b) => dias(b) - dias(a) || SEG_ORDEN.indexOf(a.p.region_id) - SEG_ORDEN.indexOf(b.p.region_id) || (a.p.comuna || "").localeCompare(b.p.comuna || "", "es"));
+          const totM = lista.reduce((a, x) => a + (Number(x.p.monto_subdere) || 0), 0);
+          return (
+            <div id="seg-lista-act" className="lista-act" style={{ marginTop: 14 }}>
+              <h3 style={{ margin: "0 0 6px" }}>{LA_TIT[listaAct]} · {lista.length}{lista.length !== base.length ? ` de ${base.length}` : ""}</h3>
+              <div className="filters">
+                <select aria-label="Región" value={laReg} onChange={e => { setLaReg(e.target.value); setLaCom(""); setLaLim(40); }}>
+                  <option value="">Todas las regiones</option>
+                  {regs.map(([id, n]) => <option key={id} value={id}>{labelReg(id)} ({n})</option>)}
+                </select>
+                <select aria-label="Comuna" value={laCom} onChange={e => { setLaCom(e.target.value); setLaLim(40); }}>
+                  <option value="">Todas las comunas</option>
+                  {comunasL.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <select aria-label="Ronda de asignación" value={laRonda} onChange={e => { setLaRonda(e.target.value); setLaLim(40); }}>
+                  <option value="">Todas las rondas</option>
+                  {segRondasDe(base).map(o => <option key={o.r} value={o.r}>{o.nom} ({o.n})</option>)}
+                </select>
+                <input type="search" aria-label="Buscar" placeholder="Buscar por nombre, comuna o código" value={laQ} onChange={e => { setLaQ(e.target.value); setLaLim(40); }} />
+              </div>
+              {lista.length === 0 ? <div className="empty">No hay proyectos con estos filtros.</div> : (
+                <div className="tw"><table className="tcom">
+                  <thead><tr><th>Región</th><th>Comuna</th><th>Proyecto</th><th>Programa</th><th>Monto SUBDERE</th><th>Etapa</th><th>Última anotación</th><th /></tr></thead>
+                  <tbody>
+                    {lista.slice(0, laLim).map(x => (
+                      <tr key={x.p.id}>
+                        <td style={{ textAlign: "left" }}>{labelReg(x.p.region_id)}</td>
+                        <td style={{ textAlign: "left" }}>{x.p.comuna}</td>
+                        <td className="tcom-nombre">{x.p.nombre}{x.p.codigo && <small style={{ display: "block", fontWeight: 400 }}>{x.p.codigo}</small>}
+                          {x.p.chile_despega && <> <span className="tag">Chile Despega</span></>}{segRondaEtq(x.p) && <> <span className="tag tag-ronda" title="Ronda de asignación">{segRondaEtq(x.p)}</span></>}</td>
+                        <td>{x.p.programa}{SEG_LINEA[x.p.programa] && <> <span className="tag">{SEG_LINEA[x.p.programa]}</span></>}</td>
+                        <td>{"$" + (Number(x.p.monto_subdere) || 0).toLocaleString("es-CL")}</td>
+                        <td style={{ textAlign: "left" }}>{x.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[x.cur.etapa]].n : "Sin actualizar"}</td>
+                        <td>{x.cur ? <>{fmtFecha(x.cur.fecha)}<small style={{ display: "block" }}>hace {segDias(x.cur.fecha)} día{segDias(x.cur.fecha) === 1 ? "" : "s"}</small></> : "Nunca"}</td>
+                        <td><button type="button" className="btn sm" onClick={() => setHoja({ tipo: "historial", id: x.p.id })}>Historial</button></td>
+                      </tr>))}
+                    <tr><td colSpan={4}><b>Total ({lista.length} proyectos)</b></td><td><b>{"$" + totM.toLocaleString("es-CL")}</b></td><td colSpan={3} /></tr>
+                  </tbody>
+                </table></div>)}
+              {lista.length > laLim && <div className="more"><button type="button" className="btn" onClick={() => setLaLim(l => l + 40)}>Ver {Math.min(40, lista.length - laLim)} más (faltan {lista.length - laLim})</button></div>}
+              <div className="actions" style={{ marginTop: 8 }}><button type="button" className="btn" onClick={() => setListaAct("")}>Cerrar lista</button></div>
+            </div>);
+        })()}
+        </section>
+        {esGab && verSem && <section id="seg-semaforo" className="gsec gsec-sem" aria-labelledby="gs-sem">
+          <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>Semáforo Chile Despega · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}</h2>
           <div className="chips" role="group" aria-label="Tanda" style={{ marginBottom: 8 }}>
             {[["todas", "Ambas tandas"], ["1", "1ª tanda"], ["2", "2ª tanda"]].map(([k, l]) => <button key={k} type="button" className="chip" aria-pressed={semTanda === k} onClick={() => setSemTanda(k)}>{l}</button>)}
           </div>
@@ -3215,7 +3302,7 @@ function SeguimientoInner() {
               <tbody>{semFilas(semRows, semTot, true, "TOTAL PAÍS")}</tbody>
             </table></div>)}
           <p className="meta">✖ rojo: menos de 30% · ▲ amarillo: 30% a 59% · ✔ verde: 60% a 89% · ★ verde oscuro: 90% o más (sobre el monto). Las fases son acumuladas: «Licitado» incluye lo adjudicado y lo que ya tiene obras. «Transferido» muestra el monto transferido este año; un proyecto sin dato de transferencia cuenta como no transferido. «En trámite» agrupa los proyectos seleccionados que aún no están aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo); no es una fase de avance.</p>
-          <h2 id="seg-sem-comunas" style={{ marginTop: 22 }}>Semáforo por comuna{semReg ? " · Región de " + labelReg(semReg) : ""}</h2>
+          <h2 id="seg-sem-comunas" style={{ marginTop: 22 }}><span className="gnum gsub" aria-hidden="true">{sNum.sem}.1</span>Semáforo por comuna{semReg ? " · Región de " + labelReg(semReg) : ""}</h2>
           <div className="chips" role="group" aria-label="Región del semáforo por comuna" style={{ alignItems: "center" }}>
             <label htmlFor="seg-semreg" style={{ fontWeight: 700 }}>Región:</label>
             <select id="seg-semreg" value={semReg} onChange={e => setSemReg(e.target.value)}>
@@ -3233,8 +3320,9 @@ function SeguimientoInner() {
               {semCabecera("Comuna", "Comuna")}
               <tbody>{semFilas(semComRows, semComTot, false, semReg ? "TOTAL " + labelReg(semReg).toUpperCase() : "TOTAL")}</tbody>
             </table></div>)}
-        </div>}
-        <h2>Avance de actualización por región</h2>
+        </section>}
+        <section className="gsec gsec-av" aria-labelledby="gs-av">
+        <h2 id="gs-av"><span className="gnum" aria-hidden="true">{sNum.av}</span>Avance de actualización por región</h2>
         <p className="meta">Toca una región para ver sus proyectos.</p>
         <div className="bars">
           {SEG_ORDEN.map(id => { const b = por[id], pc = b.t ? Math.round(100 * b.ok / b.t) : 0; return (
@@ -3244,7 +3332,9 @@ function SeguimientoInner() {
               <b>{pc}%</b>
             </div>); })}
         </div>
-        <h2>Proyectos por etapa de seguimiento{soloCD ? " · Chile Despega" : ""}</h2>
+        </section>
+        <section className="gsec gsec-et" aria-labelledby="gs-et">
+        <h2 id="gs-et"><span className="gnum" aria-hidden="true">{sNum.et}</span>Proyectos por etapa de seguimiento{soloCD ? " · Chile Despega" : ""}</h2>
         <div className="chips" role="group" aria-label="Proyectos por etapa" style={{ alignItems: "center" }}>
           <button type="button" className="chip" aria-pressed={!soloCD} onClick={() => { setCdModo(null); setCdMenu(false); setCdRegion(null); }}>Todos los proyectos</button>
           <span style={{ position: "relative" }}>
@@ -3274,6 +3364,13 @@ function SeguimientoInner() {
             <b>Programa:</b>
             <button type="button" className="chip" aria-pressed={!fProg} onClick={() => { setFProg(""); setCdRegion(null); }}>Todos</button>
             {SEG_GRUPOS_PROG.map(g => <button key={g} type="button" className="chip" aria-pressed={fProg === g} onClick={() => { setFProg(g); setCdRegion(null); }}>{g}</button>)}
+          </div>
+          <div className="chips" role="group" aria-label="Filtrar por ronda de asignación" style={{ alignItems: "center" }}>
+            <label htmlFor="seg-fronda" style={{ fontWeight: 700 }}>Ronda de asignación:</label>
+            <select id="seg-fronda" value={fRonda} onChange={e => { setFRonda(e.target.value); setCdRegion(null); }}>
+              <option value="">Todas las rondas</option>
+              {segRondasDe(baseT).map(o => <option key={o.r} value={o.r}>{o.nom} ({o.n})</option>)}
+            </select>
           </div>
           <div className="chips" role="group" aria-label="Filtrar por comuna">
             <label htmlFor="seg-freg" style={{ alignSelf: "center", fontWeight: 700 }}>Región:</label>
@@ -3342,7 +3439,7 @@ function SeguimientoInner() {
           return (
             <div id="seg-cd-lista" style={{ marginTop: 16 }}>
               {comRows.length > 0 && <>
-                <h2>Situación por comuna · Región de {labelReg(cdRegion)}</h2>
+                <h2><span className="gnum gsub" aria-hidden="true">{sNum.et}.1</span>Situación por comuna · Región de {labelReg(cdRegion)}</h2>
                 <p className="meta">Toca una comuna para ver solo sus proyectos. {verMonto ? "Montos en millones de $." : "Cantidad de proyectos."}</p>
                 <div className="tw"><table id="seg-tabla-comunas">
                   <thead><tr><th>Comuna</th><th>Total</th><th>Sin actualizar</th>{cdTodos && esGab && <th>Por aprobar</th>}{SEG_ETAPAS.map(e => <th key={e.id}>{e.n}</th>)}</tr></thead>
@@ -3366,7 +3463,7 @@ function SeguimientoInner() {
                           <React.Fragment key={x.p.id}>
                           <tr>
                             <td>{x.p.comuna}</td>
-                            <td className="tcom-nombre">{x.p.nombre}{x.p.chile_despega && !soloCD && <> <span className="tag">Chile Despega</span></>}</td>
+                            <td className="tcom-nombre">{x.p.nombre}{x.p.chile_despega && !soloCD && <> <span className="tag">Chile Despega</span></>}{segRondaEtq(x.p) && <> <span className="tag tag-ronda" title="Ronda de asignación">{segRondaEtq(x.p)}</span></>}</td>
                             <td>{x.p.programa}{SEG_LINEA[x.p.programa] && <> <span className="tag">{SEG_LINEA[x.p.programa]}</span></>}</td>
                             <td>{x.p.monto_subdere ? "$" + Number(x.p.monto_subdere).toLocaleString("es-CL") : "—"}</td>
                             <td>{x.p.codigo || "—"}</td>
@@ -3397,6 +3494,7 @@ function SeguimientoInner() {
             </div>
           );
         })()}
+        </section>
       </>
     );
   };
@@ -3415,7 +3513,7 @@ function SeguimientoInner() {
       <article key={p.id} className={"card " + est}>
         <h3>{p.nombre}</h3>
         <div className="meta">{p.comuna} · {p.programa}{SEG_LINEA[p.programa] && <> <span className="tag">{SEG_LINEA[p.programa]}</span></>} · {segClp(p.monto_subdere)} · {p.codigo ? "Código " + p.codigo : <span className="pill sin">Sin código, completar por URS</span>}</div>
-        <div className="row"><span className="meta">Estado:</span><span className={"pill " + est}>{cur ? SEG_ETAPAS[SEG_ETAPA_IDX[cur.etapa]].n : "Sin actualizar"}</span>{p.chile_despega && <span className="tag">Chile Despega</span>}</div>
+        <div className="row"><span className="meta">Estado:</span><span className={"pill " + est}>{cur ? SEG_ETAPAS[SEG_ETAPA_IDX[cur.etapa]].n : "Sin actualizar"}</span>{p.chile_despega && <span className="tag">Chile Despega</span>}{segRondaEtq(p) && <span className="tag tag-ronda" title="Ronda de asignación">{segRondaEtq(p)}</span>}</div>
         {it.det.length > 0 && <div className="resumen-det">{it.det.map((t, k) => <div key={k} className="meta">{t}</div>)}</div>}
         {cur && <div className="meta">Última anotación: {fmtFecha(cur.fecha)} (hace {segDias(cur.fecha)} días){cur.autor ? ` · por ${cur.autor}` : ""}{cur.nota ? `. Nota: ${cur.nota}` : ""}</div>}
         <div className="actions">
@@ -3437,7 +3535,7 @@ function SeguimientoInner() {
     act.forEach(x => { cnt[x.est]++; });
     const comunas = [...new Set(todas.map(x => x.p.comuna))].sort((a, b) => a.localeCompare(b, "es"));
     const ql = q.trim().toLowerCase();
-    const filtrados = base.filter(x => (!com || x.p.comuna === com) && (!cdReg || x.p.chile_despega) && segCumpleProg(x.p, prg) && (!etp || (x.cur && x.cur.etapa === etp)) &&
+    const filtrados = base.filter(x => (!com || x.p.comuna === com) && (!cdReg || x.p.chile_despega) && (!rdReg || x.p.ronda_asignacion === rdReg) && segCumpleProg(x.p, prg) && (!etp || (x.cur && x.cur.etapa === etp)) &&
       (flt === "all" || flt === "ret" || (flt === "nocode" ? !x.p.codigo : x.est === flt)) &&
       (!ql || `${x.p.nombre} ${x.p.comuna} ${x.p.codigo || ""}`.toLowerCase().includes(ql)));
     const chips = [["all", "Todos"], ["ok", "Actualizados"], ["vie", "Desactualizados"], ["sin", "Sin actualizar"], ["ret", `Retirados (${todas.filter(x => !x.activo).length})`], ["nocode", "Sin código"]];
@@ -3473,6 +3571,10 @@ function SeguimientoInner() {
             <option value="">Todos los programas</option>
             {SEG_GRUPOS_PROG.map(g => <option key={g} value={g}>{g}</option>)}
           </select>
+          {segRondasDe(todas).length > 0 && <select aria-label="Ronda de asignación" value={rdReg} onChange={e => { setRdReg(e.target.value); setLim(25); }}>
+            <option value="">Todas las rondas</option>
+            {segRondasDe(todas).map(o => <option key={o.r} value={o.r}>{o.nom} ({o.n})</option>)}
+          </select>}
           <select aria-label="Estado" value={etp} onChange={e => { setEtp(e.target.value); setLim(25); }}>
             <option value="">Todos los estados</option>
             {SEG_ETAPAS.map(e => <option key={e.id} value={e.id}>{e.n}</option>)}

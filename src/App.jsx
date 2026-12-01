@@ -17,7 +17,7 @@ const GREEN_TXT = "#1F7A3D";
 const REGIONS = {
   valparaiso: {
     label: "Valparaíso",
-    jefeUrs: "Susanne Spichiger",
+    jefeUrs: "Susanne Spichiguer",
     jefeConfianza: "Seguro",
     ciclo: "Bilateral 28/07/2026 (2ª medición del ciclo)",
     primeraVez: false,
@@ -1715,7 +1715,7 @@ const SEG_ETAPA_IDX = Object.fromEntries(SEG_ETAPAS.map((e, i) => [e.id, i]));
 const SEG_PROGRAMAS_MANUAL = ["PMU", "PMU Catastrofe", "PMU Tradicional (IRAL)", "PMB", "PMB Catastrofe", "PMB Tradicional (IRAL)", "PTRAC", "FRC", "PRBIPE", "PREAVS"];
 const SEG_LINEA = { "Tradicional": "PMU IRAL", "PMB Tradicional": "PMB IRAL", "Fondo Recuperación de Ciudades": "FRC" };
 const SEG_ESTADOS_ALCANCE = ["aprobado", "con anticipo solicitado", "con giro por anticipo", "en ejecucion", "en proceso de cierre"];
-const SEG_DIAS_DESACTUALIZADO = 30; // plazo definido por Fran (02-11-2026)
+const SEG_DIAS_DESACTUALIZADO = 10; // plazo definido por Fran (01-12-2026; antes 30 días)
 const SEG_ESTADO_LABEL = { sin: "Sin actualizar", vie: "Desactualizado", ok: "Actualizado" };
 
 const segHoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };

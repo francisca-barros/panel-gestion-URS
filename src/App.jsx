@@ -2842,6 +2842,7 @@ async function segDescargarExcel(items, regionesIds, labelReg, nombreBase) {
   const wb = XLSX.utils.book_new();
   const cab = ["Código", "Comuna", "Proyecto", "Programa", "Línea", "Monto SUBDERE", "Chile Despega", "Etapa actual", "Última actualización", "Días sin actualizar", "Situación", "Detalle registrado", "Última nota", "Actualizado por", "Ronda de asignación", "En seguimiento URS", "NUEVA ETAPA (llenar)", "FECHA (dd-mm-aaaa)", "NOTA (llenar)", "QUIÉN ACTUALIZA"];
   let hojas = 0;
+  const nacional = [];
   for (const rid of regionesIds) {
     const lista = items.filter(x => x.activo && x.p.region_id === rid).sort((a, b) => (a.p.comuna || "").localeCompare(b.p.comuna || "", "es") || (a.p.nombre || "").localeCompare(b.p.nombre || "", "es"));
     if (lista.length === 0) continue;
@@ -2855,6 +2856,7 @@ async function segDescargarExcel(items, regionesIds, labelReg, nombreBase) {
       x.p.ronda_asignacion || "", x.p.solo_resumen ? "Sí (aún por aprobar en SUBDERE)" : "Sí",
       "", "", "", "",
     ]);
+    filas.forEach(f => nacional.push([String(labelReg(rid)), ...f]));
     const ws = XLSX.utils.aoa_to_sheet([cab, ...filas]);
     ws["!cols"] = [14, 18, 50, 16, 10, 14, 10, 16, 14, 10, 14, 40, 40, 18, 30, 26, 20, 16, 40, 18].map(w => ({ wch: w }));
     ws["!freeze"] = { xSplit: 0, ySplit: 1 };
@@ -2863,11 +2865,21 @@ async function segDescargarExcel(items, regionesIds, labelReg, nombreBase) {
     hojas++;
   }
   if (hojas === 0) return 0;
+  if (hojas > 1) { // consolidado nacional: lo mismo que cada hoja regional, todo junto y con la columna Región
+    const cabN = ["Región", ...cab];
+    const wsN = XLSX.utils.aoa_to_sheet([cabN, ...nacional]);
+    wsN["!cols"] = [20, 14, 18, 50, 16, 10, 14, 10, 16, 14, 10, 14, 40, 40, 18, 30, 26, 20, 16, 40, 18].map(w => ({ wch: w }));
+    wsN["!freeze"] = { xSplit: 0, ySplit: 1 };
+    wsN["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: nacional.length, c: cabN.length - 1 } }) };
+    XLSX.utils.book_append_sheet(wb, wsN, "Nacional");
+    const orden = wb.SheetNames.slice(); orden.splice(orden.indexOf("Nacional"), 1); wb.SheetNames = ["Nacional", ...orden];
+  }
   const ins = XLSX.utils.aoa_to_sheet([
     ["Cómo usar este archivo"],
     ["1. Cada hoja es una región. Las columnas A a P son lo que está hoy en el panel: no las modifiques."],
     ["2. Las columnas Q a T (con «llenar») son para que el equipo anote la actualización de cada proyecto."],
     ["3. Etapas posibles para «NUEVA ETAPA»: " + SEG_ETAPAS.map(e => e.n).join(", ") + "."],
+    ["   La hoja «Nacional» (si está) reúne todos los proyectos de todas las regiones, con una columna Región al inicio: en ella las columnas a llenar quedan una letra más a la derecha (R a U)."],
     ["4. El panel NO lee este archivo: quien tenga a cargo la región debe ingresar las actualizaciones en el panel (Actualizar Estado del Proyecto)."],
     ["Descargado el " + fmtFecha(segHoy()) + "."],
   ]);

@@ -2852,7 +2852,7 @@ async function segDescargarExcel(items, regionesIds, labelReg, nombreBase) {
       x.cur ? fmtFecha(x.cur.fecha) : "", x.cur ? segDias(x.cur.fecha) : "",
       x.p.solo_resumen ? "Por aprobar" : x.est === "sin" ? "Sin actualizar" : x.est === "vie" ? "Desactualizado" : "Actualizado",
       (x.det || []).join(" | "), x.cur && x.cur.nota ? x.cur.nota : "", x.cur && x.cur.autor ? x.cur.autor : "",
-      x.p.ronda_asignacion || "", x.p.solo_resumen ? "No (por aprobar; solo resumen)" : "Sí",
+      x.p.ronda_asignacion || "", x.p.solo_resumen ? "Sí (aún por aprobar en SUBDERE)" : "Sí",
       "", "", "", "",
     ]);
     const ws = XLSX.utils.aoa_to_sheet([cab, ...filas]);
@@ -2995,8 +2995,8 @@ function SeguimientoInner() {
     });
   }, [datos]);
   // Los proyectos «solo resumen» (Chile Despega aún sin aprobar) no existen para las URS: solo suman en el resumen de gabinete
-  const items = useMemo(() => itemsAll.filter(x => !x.p.solo_resumen), [itemsAll]);
-  const itemsSR = useMemo(() => itemsAll.filter(x => x.p.solo_resumen && x.activo), [itemsAll]);
+  const items = useMemo(() => itemsAll.filter(x => !x.p.solo_resumen || x.p.chile_despega), [itemsAll]); // las URS ven y actualizan TODOS los Chile Despega, aunque aún no estén aprobados
+  const itemsSR = useMemo(() => itemsAll.filter(x => x.p.solo_resumen && x.activo && !x.p.chile_despega), [itemsAll]);
 
   if (!creds) return <ConnectScreen onConnect={(url, key) => setCreds({ url, key })} />;
   if (error && !datos) return (
@@ -3051,7 +3051,7 @@ function SeguimientoInner() {
   }
   async function descargar(ids, base) {
     try {
-      const n = await segDescargarExcel(esGab && ids.length > 1 ? [...items, ...itemsSR] : items, ids, labelReg, base);
+      const n = await segDescargarExcel(items, ids, labelReg, base);
       mostrarToast(n ? "Excel descargado." : "No hay proyectos para descargar.");
     } catch (e) { mostrarToast("No se pudo descargar: " + segMsgError(e)); }
   }
@@ -3101,9 +3101,9 @@ function SeguimientoInner() {
     // La tabla «por etapa» puede filtrarse a Chile Despega; los números de arriba no
     const porT = {};
     SEG_ORDEN.forEach(id => { porT[id] = { t: 0, sin: 0, pa: 0, m: 0, mSin: 0, mPa: 0, mEt: {}, et: {} }; });
-    const baseT = cdModo === "todos" && esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)]
-      : cdModo === "transferidos" ? activos.filter(x => x.p.chile_despega && segGrupoTransf(x.p) === "con")
-      : activos.filter(x => !soloCD || x.p.chile_despega);
+    const baseT = cdModo === "todos" && esGab ? activos.filter(x => x.p.chile_despega)
+      : cdModo === "transferidos" ? activos.filter(x => !x.p.solo_resumen && x.p.chile_despega && segGrupoTransf(x.p) === "con")
+      : activos.filter(x => !x.p.solo_resumen && (!soloCD || x.p.chile_despega));
     const okAp = (x, ap) => ap === "todas" || segGrupoAprob(x.p) === ap;
     const okTr = (x, tr) => tr === "todas" || segGrupoTransf(x.p) === tr;
     const claveCom = (x) => x.p.region_id + "|" + x.p.comuna;
@@ -3132,7 +3132,7 @@ function SeguimientoInner() {
     const CD_ETQ = { todos: "todos (asignados y por asignar)", asignados: "ya asignados", transferidos: "ya transferidos" };
     const descFiltro = [fAprob === "post" ? "aprobados desde el 11-03-2026" : fAprob === "pre" ? "aprobados antes del 11-03-2026" : fAprob === "nd" ? "sin fecha de aprobación ni ronda" : null, fTransf === "con" ? "transferidos este año" : fTransf === "sin" ? "no transferidos este año" : null, fProg ? "programa " + fProg : null, fRonda ? "ronda: " + segRondaNombre(fRonda) : null].filter(Boolean).join(" · ");
     const descTodo = [cdModo ? "Chile Despega: " + CD_ETQ[cdModo] : "todos los proyectos", descFiltro, hayComuna ? "comuna de " + nomCom : null].filter(Boolean).join(" · ");
-    const nSR = itemsSR.filter(x => x.p.chile_despega).length;
+    const nSR = activos.filter(x => x.p.chile_despega && x.p.solo_resumen).length;
     // Semáforo Chile Despega: se recalcula en vivo con lo que hay en el panel (todos los Chile Despega, incluidos los «por aprobar»)
     const tandaDe = (p) => { const r = segNorm(p.ronda_asignacion || ""); return r.includes("1era") ? "1" : r.includes("2da") ? "2" : "0"; };
     const baseS0 = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)] : [];

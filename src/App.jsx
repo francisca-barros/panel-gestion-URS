@@ -2840,7 +2840,7 @@ function HojaLics({ ctx, items, titulo }) {
 async function segDescargarExcel(items, regionesIds, labelReg, nombreBase) {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
-  const cab = ["Código", "Comuna", "Proyecto", "Programa", "Línea", "Monto SUBDERE", "Chile Despega", "Etapa actual", "Última actualización", "Días sin actualizar", "Situación", "Detalle registrado", "Última nota", "Actualizado por", "NUEVA ETAPA (llenar)", "FECHA (dd-mm-aaaa)", "NOTA (llenar)", "QUIÉN ACTUALIZA"];
+  const cab = ["Código", "Comuna", "Proyecto", "Programa", "Línea", "Monto SUBDERE", "Chile Despega", "Etapa actual", "Última actualización", "Días sin actualizar", "Situación", "Detalle registrado", "Última nota", "Actualizado por", "Ronda de asignación", "En seguimiento URS", "NUEVA ETAPA (llenar)", "FECHA (dd-mm-aaaa)", "NOTA (llenar)", "QUIÉN ACTUALIZA"];
   let hojas = 0;
   for (const rid of regionesIds) {
     const lista = items.filter(x => x.activo && x.p.region_id === rid).sort((a, b) => (a.p.comuna || "").localeCompare(b.p.comuna || "", "es") || (a.p.nombre || "").localeCompare(b.p.nombre || "", "es"));
@@ -2850,12 +2850,13 @@ async function segDescargarExcel(items, regionesIds, labelReg, nombreBase) {
       x.p.monto_subdere || "", x.p.chile_despega ? "Sí" : "",
       x.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[x.cur.etapa]].n : "Sin actualizar",
       x.cur ? fmtFecha(x.cur.fecha) : "", x.cur ? segDias(x.cur.fecha) : "",
-      x.est === "sin" ? "Sin actualizar" : x.est === "vie" ? "Desactualizado" : "Actualizado",
+      x.p.solo_resumen ? "Por aprobar" : x.est === "sin" ? "Sin actualizar" : x.est === "vie" ? "Desactualizado" : "Actualizado",
       (x.det || []).join(" | "), x.cur && x.cur.nota ? x.cur.nota : "", x.cur && x.cur.autor ? x.cur.autor : "",
+      x.p.ronda_asignacion || "", x.p.solo_resumen ? "No (por aprobar; solo resumen)" : "Sí",
       "", "", "", "",
     ]);
     const ws = XLSX.utils.aoa_to_sheet([cab, ...filas]);
-    ws["!cols"] = [14, 18, 50, 16, 10, 14, 10, 16, 14, 10, 14, 40, 40, 18, 20, 16, 40, 18].map(w => ({ wch: w }));
+    ws["!cols"] = [14, 18, 50, 16, 10, 14, 10, 16, 14, 10, 14, 40, 40, 18, 30, 26, 20, 16, 40, 18].map(w => ({ wch: w }));
     ws["!freeze"] = { xSplit: 0, ySplit: 1 };
     ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: cab.length - 1 } }) };
     XLSX.utils.book_append_sheet(wb, ws, String(labelReg(rid)).replace(/[\\/?*\[\]:]/g, " ").slice(0, 31));
@@ -2864,8 +2865,8 @@ async function segDescargarExcel(items, regionesIds, labelReg, nombreBase) {
   if (hojas === 0) return 0;
   const ins = XLSX.utils.aoa_to_sheet([
     ["Cómo usar este archivo"],
-    ["1. Cada hoja es una región. Las columnas A a N son lo que está hoy en el panel: no las modifiques."],
-    ["2. Las columnas O a R (con «llenar») son para que el equipo anote la actualización de cada proyecto."],
+    ["1. Cada hoja es una región. Las columnas A a P son lo que está hoy en el panel: no las modifiques."],
+    ["2. Las columnas Q a T (con «llenar») son para que el equipo anote la actualización de cada proyecto."],
     ["3. Etapas posibles para «NUEVA ETAPA»: " + SEG_ETAPAS.map(e => e.n).join(", ") + "."],
     ["4. El panel NO lee este archivo: quien tenga a cargo la región debe ingresar las actualizaciones en el panel (Actualizar Estado del Proyecto)."],
     ["Descargado el " + fmtFecha(segHoy()) + "."],
@@ -3050,7 +3051,7 @@ function SeguimientoInner() {
   }
   async function descargar(ids, base) {
     try {
-      const n = await segDescargarExcel(items, ids, labelReg, base);
+      const n = await segDescargarExcel(esGab && ids.length > 1 ? [...items, ...itemsSR] : items, ids, labelReg, base);
       mostrarToast(n ? "Excel descargado." : "No hay proyectos para descargar.");
     } catch (e) { mostrarToast("No se pudo descargar: " + segMsgError(e)); }
   }

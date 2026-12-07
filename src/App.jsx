@@ -1713,6 +1713,7 @@ const SEG_REG_ID = { 1: "tarapaca", 2: "antofagasta", 3: "atacama", 4: "coquimbo
 const SEG_ORDEN = [15, 1, 2, 3, 4, 5, 13, 6, 7, 16, 8, 9, 14, 10, 11, 12].map(c => SEG_REG_ID[c]);
 const SEG_LABEL_FALLBACK = Object.fromEntries(Object.keys(SEG_REG).map(c => [SEG_REG_ID[c], SEG_REG[c]]));
 const SEG_ETAPAS = [
+  { id: "tramite", n: "En trámite", s: "Proyecto cargado, pero aún sin transferencia de recursos. Desde «En preparación de bases» en adelante se considera transferido" },
   { id: "bases", n: "En preparación de bases", s: "Se están elaborando las bases de la licitación, antes de publicarla" },
   { id: "licitacion", n: "En licitación", s: "Incluye administración directa decretada. El detalle de la licitación (publicación, ofertas, evaluación) está por confirmar: usa la nota." },
   { id: "adjudicado", n: "Adjudicado", s: "Adjudicación aprobada por decreto" },
@@ -3167,17 +3168,16 @@ function SeguimientoInner() {
     const semAcum = (r, x) => {
       const m = monto(x), p = x.p;
       r.n++; r.m += m;
-      if (p.solo_resumen) { r.pa++; r.mpa += m; } else if (x.est === "sin") r.sa++;
+      const k = (!p.solo_resumen && x.cur) ? SEG_ETAPA_IDX[x.cur.etapa] : -1; // 0 = En trámite, 1 = prep. bases, 2-4 = licitación/adjudicado/contratado, 5-6 = obras/cierre
+      if (p.solo_resumen || k === 0) { r.pa++; r.mpa += m; } else if (x.est === "sin") r.sa++;
       if (enRes(p)) { r.rs++; r.mrs += m; }
-      const k = (!p.solo_resumen && x.cur) ? SEG_ETAPA_IDX[x.cur.etapa] : -1;
-      const t = Math.max(0, Number(p.transf_ano_actual) || 0);
-      if (t > 0) { r.tr++; r.mtr += t; }
-      if (k >= 0) { r.ba++; r.mba += m; } // marcados por las URS en «preparación de bases» o en una etapa posterior
-      if (k >= 1) { r.lic++; r.mlic += m; r.idsLic.push(p.id); }
+      if (k >= 1) { r.tr++; r.mtr += m; } // Transferido = desde «En preparación de bases» en adelante (criterio de Fran, 07-12-2026)
+      if (k >= 1) { r.ba++; r.mba += m; } // marcados por las URS en «preparación de bases» o en una etapa posterior
+      if (k >= 2) { r.lic++; r.mlic += m; r.idsLic.push(p.id); }
       // Desglose por estado de hoy (cada proyecto cae en una sola casilla): en trámite | sin estado | prep. bases | en licitación (incluye adjudicado y contratado) | en obras (incluye cierre)
-      if (k === 0) { r.ph++; r.mph += m; }
-      if (k >= 1 && k <= 3) { r.lh++; r.mlh += m; r.idsLh.push(p.id); }
-      if (k >= 4) { r.ob++; r.mob += m; }
+      if (k === 1) { r.ph++; r.mph += m; }
+      if (k >= 2 && k <= 4) { r.lh++; r.mlh += m; r.idsLh.push(p.id); }
+      if (k >= 5) { r.ob++; r.mob += m; }
     };
     const semFin = (r) => { const pc = (v) => (r.m ? 100 * v / r.m : 0); return { ...r, ppa: pc(r.mpa), prs: pc(r.mrs), ptr: pc(r.mtr), pba: pc(r.mba), plic: pc(r.mlic), pph: pc(r.mph), plh: pc(r.mlh), pob: pc(r.mob) }; };
     const semAgrupar = (lista, keyFn, initFn) => { const g = {}; for (const x of lista) { const k = keyFn(x); if (!k) continue; if (!g[k]) g[k] = { key: k, ...initFn(x), ...nuevoAcc() }; semAcum(g[k], x); } return Object.values(g).map(semFin); };
@@ -3231,8 +3231,8 @@ function SeguimientoInner() {
     const semCabecera = (colNom, nomTit) => (
       <thead><tr><th>#</th><SemTh col="nom" title={nomTit}>{colNom}</SemTh>
         <SemTh col="n" title="Proyectos seleccionados y su monto SUBDERE">Proyectos</SemTh>
-        <SemTh col="pa" title="Proyectos seleccionados que aún no están aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo). No cuentan como avance. % = monto sobre el monto total">En trámite</SemTh>
-        <SemTh col="tr" title="Proyectos con monto transferido este año. Es un dato aparte: se cruza con las fases, no se suma con ellas">Transferido</SemTh>
+        <SemTh col="pa" title="Proyectos sin transferencia: los que aún no están aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo) más los que las URS marcaron «En trámite». No cuentan como avance. % = monto sobre el monto total">En trámite</SemTh>
+        <SemTh col="tr" title="Proyectos desde «En preparación de bases» en adelante, que se consideran transferidos. Es la suma de las tres columnas siguientes (bases + licitación + obras)">Transferido</SemTh>
         <SemTh col="ba" title="Aprobados cuyo estado actual, anotado por las URS, es «En preparación de bases»">En preparación de bases</SemTh>
         <SemTh col="lh" title="Estado actual «En licitación», más los adjudicados y contratados (se cuentan como licitación). Doble clic en una celda para ver el registro de licitación">En licitación</SemTh>
         <SemTh col="ob" title="Estado actual «En obras» o «En cierre»: obras iniciadas">En obras</SemTh>
@@ -3324,7 +3324,7 @@ function SeguimientoInner() {
               {semCabecera("Región", "Región")}
               <tbody>{semFilas(semRows, semTot, true, "TOTAL PAÍS")}</tbody>
             </table></div>)}
-          <p className="meta">✖ rojo: menos de 30% · ▲ amarillo: 30% a 59% · ✔ verde: 60% a 89% · ★ verde oscuro: 90% o más (sobre el monto). <b>Desglose:</b> cada proyecto cae en una sola de estas casillas, así que Proyectos = En trámite + Prep. bases + En licitación + En obras + Sin estado. «En licitación» incluye los adjudicados y contratados; «En obras» incluye los que están en cierre. «Transferido» es un dato aparte y no suma con las demás columnas: muestra el monto transferido este año, y un proyecto sin dato de transferencia cuenta como no transferido. «Sin estado» son aprobados que las URS nunca han actualizado. «En trámite» agrupa los proyectos seleccionados que aún no están aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo); no es una fase de avance.</p>
+          <p className="meta">✖ rojo: menos de 30% · ▲ amarillo: 30% a 59% · ✔ verde: 60% a 89% · ★ verde oscuro: 90% o más (sobre el monto). <b>Desglose:</b> cada proyecto cae en una sola de estas casillas: Proyectos = En trámite + Transferido + Sin estado, y Transferido = En preparación de bases + En licitación + En obras. «Transferido» son los proyectos desde «En preparación de bases» en adelante (se asume que ya tienen los recursos). «En licitación» incluye los adjudicados y contratados; «En obras» incluye los que están en cierre. «En trámite» son los que aún no tienen transferencia: los no aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo) y los que las URS marcaron «En trámite». «Sin estado» son aprobados que las URS nunca han actualizado: no se sabe si tienen recursos.</p>
           <h2 id="seg-sem-comunas" style={{ marginTop: 22 }}><span className="gnum gsub" aria-hidden="true">{sNum.sem}.1</span>Semáforo por comuna{semReg ? " · Región de " + labelReg(semReg) : ""}</h2>
           <div className="chips" role="group" aria-label="Región del semáforo por comuna" style={{ alignItems: "center" }}>
             <label htmlFor="seg-semreg" style={{ fontWeight: 700 }}>Región:</label>

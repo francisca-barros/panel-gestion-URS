@@ -3213,7 +3213,7 @@ function SeguimientoInner() {
       <tr key={r.key} className="sem-sd">
         <td>{pos}</td>
         <td className="sem-n">{r.nom}{!semReg && <small style={{ display: "block", fontWeight: 400 }}>{labelReg(r.reg)}</small>}</td>
-        <td colSpan={8} style={{ color: "var(--muted)" }}>sin dato</td>
+        <td colSpan={7} style={{ color: "var(--muted)" }}>sin dato</td>
       </tr>) : (
       <tr key={esTot ? "tot" : r.key} className={esTot ? "sem-tot" : ""}>
         <td>{pos}</td>
@@ -3222,23 +3222,21 @@ function SeguimientoInner() {
           : <>{r.nom}{!semReg && <small style={{ display: "block", fontWeight: 400 }}>{labelReg(r.reg)}</small>}</>}</td>
         <td><b>{r.n}</b><br /><small>{mm(r.m)}</small>{(r.pa + r.ph + r.lh + r.ob + r.sa) !== r.n && <small style={{ display: "block", color: "#8a1520" }} title="Hay proyectos con un estado que no se pudo clasificar">⚠ no cuadra ({r.pa + r.ph + r.lh + r.ob + r.sa})</small>}</td>
         <td><b>{r.pa}</b><br /><small>{mm(r.mpa)} · {Math.round(r.ppa)}%</small></td>
+        {celSem(r.tr, r.mtr, r.ptr, true)}
         {celSem(r.ph, r.mph, r.pph, false)}
         {celSem(r.lh, r.mlh, r.plh, false, { onDoubleClick: () => abrirLics(r.idsLh, esTot ? "todos los proyectos de esta vista" : r.nom), title: "Doble clic: ver el registro de licitación de estos proyectos", style: { cursor: "pointer" } })}
         {celSem(r.ob, r.mob, r.pob, true)}
         <td>{r.sa > 0 ? <b style={{ color: "#8a1520" }} title={r.sa + " proyectos aprobados que las URS nunca han actualizado"}>⚠ {r.sa}</b> : "0"}</td>
-        {celSem(r.tr, r.mtr, r.ptr, true)}
-        {celSem(r.lic, r.mlic, r.plic, true, { onDoubleClick: () => abrirLics(r.idsLic, esTot ? "todos los proyectos de esta vista" : r.nom), title: "Licitado o más avanzado (acumulado). Doble clic: ver el registro de licitación", style: { cursor: "pointer" } })}
       </tr>));
     const semCabecera = (colNom, nomTit) => (
       <thead><tr><th>#</th><SemTh col="nom" title={nomTit}>{colNom}</SemTh>
         <SemTh col="n" title="Proyectos seleccionados y su monto SUBDERE">Proyectos</SemTh>
         <SemTh col="pa" title="Proyectos seleccionados que aún no están aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo). No cuentan como avance. % = monto sobre el monto total">En trámite</SemTh>
-        <SemTh col="ba" title="Aprobados cuyo estado actual, anotado por las URS, es «En preparación de bases»">Prep. bases</SemTh>
+        <SemTh col="tr" title="Proyectos con monto transferido este año. Es un dato aparte: se cruza con las fases, no se suma con ellas">Transferido</SemTh>
+        <SemTh col="ba" title="Aprobados cuyo estado actual, anotado por las URS, es «En preparación de bases»">En preparación de bases</SemTh>
         <SemTh col="lh" title="Estado actual «En licitación», más los adjudicados y contratados (se cuentan como licitación). Doble clic en una celda para ver el registro de licitación">En licitación</SemTh>
         <SemTh col="ob" title="Estado actual «En obras» o «En cierre»: obras iniciadas">En obras</SemTh>
-        <SemTh col="se" title="Aprobados que las URS aún no han actualizado nunca (sin estado)">Sin estado</SemTh>
-        <SemTh col="tr" title="Informativo: proyectos con monto transferido este año (no suma con las columnas de la izquierda)">Transferido</SemTh>
-        <SemTh col="lic" title="Informativo: licitado o más avanzado, acumulado (En licitación + En obras)">Licitado acum.</SemTh></tr></thead>);
+        <SemTh col="se" title="Aprobados que las URS aún no han actualizado nunca (sin estado). Se muestra para que la suma cuadre">Sin estado</SemTh></tr></thead>);
     const conSem = esGab && verSem; const sNum = { sem: 2, av: conSem ? 3 : 2, et: conSem ? 4 : 3 };
     const abrirLista = (k) => { setListaAct(v => v === k ? "" : k); setLaReg(""); setLaCom(""); setLaRonda(""); setLaQ(""); setLaLim(40); setTimeout(() => { const el = document.getElementById("seg-lista-act"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120); };
     return (
@@ -3326,7 +3324,7 @@ function SeguimientoInner() {
               {semCabecera("Región", "Región")}
               <tbody>{semFilas(semRows, semTot, true, "TOTAL PAÍS")}</tbody>
             </table></div>)}
-          <p className="meta">✖ rojo: menos de 30% · ▲ amarillo: 30% a 59% · ✔ verde: 60% a 89% · ★ verde oscuro: 90% o más (sobre el monto). <b>Desglose:</b> cada proyecto cae en una sola de estas casillas, así que Proyectos = En trámite + Prep. bases + En licitación + En obras + Sin estado. «En licitación» incluye los adjudicados y contratados; «En obras» incluye los que están en cierre. «Licitado acum.» (En licitación + En obras) y «Transferido» son informativos y no suman con las demás: «Transferido» muestra el monto transferido este año, y un proyecto sin dato de transferencia cuenta como no transferido. «Sin estado» son aprobados que las URS nunca han actualizado. «En trámite» agrupa los proyectos seleccionados que aún no están aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo); no es una fase de avance.</p>
+          <p className="meta">✖ rojo: menos de 30% · ▲ amarillo: 30% a 59% · ✔ verde: 60% a 89% · ★ verde oscuro: 90% o más (sobre el monto). <b>Desglose:</b> cada proyecto cae en una sola de estas casillas, así que Proyectos = En trámite + Prep. bases + En licitación + En obras + Sin estado. «En licitación» incluye los adjudicados y contratados; «En obras» incluye los que están en cierre. «Transferido» es un dato aparte y no suma con las demás columnas: muestra el monto transferido este año, y un proyecto sin dato de transferencia cuenta como no transferido. «Sin estado» son aprobados que las URS nunca han actualizado. «En trámite» agrupa los proyectos seleccionados que aún no están aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo); no es una fase de avance.</p>
           <h2 id="seg-sem-comunas" style={{ marginTop: 22 }}><span className="gnum gsub" aria-hidden="true">{sNum.sem}.1</span>Semáforo por comuna{semReg ? " · Región de " + labelReg(semReg) : ""}</h2>
           <div className="chips" role="group" aria-label="Región del semáforo por comuna" style={{ alignItems: "center" }}>
             <label htmlFor="seg-semreg" style={{ fontWeight: 700 }}>Región:</label>

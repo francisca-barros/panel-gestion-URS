@@ -3224,7 +3224,7 @@ function SeguimientoInner() {
         <td><b>{r.pa}</b><br /><small>{mm(r.mpa)} · {Math.round(r.ppa)}%</small></td>
         {celSem(r.tr, r.mtr, r.ptr, true)}
         {celSem(r.ph, r.mph, r.pph, false)}
-        {celSem(r.lh, r.mlh, r.plh, false, { onDoubleClick: () => abrirLics(r.idsLh, esTot ? "todos los proyectos de esta vista" : r.nom), title: "Doble clic: ver el registro de licitación de estos proyectos", style: { cursor: "pointer" } })}
+        {celSem(r.lh, r.mlh, r.plh, true, { onDoubleClick: () => abrirLics(r.idsLh, esTot ? "todos los proyectos de esta vista" : r.nom), title: "Doble clic: ver el registro de licitación de estos proyectos", style: { cursor: "pointer" } })}
         {celSem(r.ob, r.mob, r.pob, true)}
         <td>{r.sa > 0 ? <b style={{ color: "#8a1520" }} title={r.sa + " proyectos aprobados que las URS nunca han actualizado"}>⚠ {r.sa}</b> : "0"}</td>
       </tr>));

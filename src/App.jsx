@@ -379,7 +379,7 @@ function AcuerdosEditor({ regionId, rows, fetcher, onChanged }) {
 }
 
 function CoberturaEditor({ regionId, rows, fetcher, onChanged, comunasCanonicas }) {
-  const [form, setForm] = useState({ comuna: comunasCanonicas[0] || "", fecha_visita: "", visitado_por: "", notas: "" });
+  const [form, setForm] = useState({ comuna: segTitulo(comunasCanonicas[0] || ""), fecha_visita: "", visitado_por: "", notas: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -397,10 +397,14 @@ function CoberturaEditor({ regionId, rows, fetcher, onChanged, comunasCanonicas 
     catch (e) { setErr(e.message); }
   }
 
+  // Se compara por nombre normalizado (sin tildes, mayúsculas ni espacios de más): "COMBARBALÁ" = "Combarbala".
   const visitCounts = {};
-  rows.forEach(r => { visitCounts[r.comuna] = (visitCounts[r.comuna] || 0) + 1; });
-  const comunasVisitadas = new Set(rows.map(r => r.comuna));
-  const comunasSinVisitar = comunasCanonicas.filter(c => !comunasVisitadas.has(c));
+  rows.forEach(r => { const k = segNorm(r.comuna); visitCounts[k] = (visitCounts[k] || 0) + 1; });
+  const normCanon = new Set(comunasCanonicas.map(segNorm));
+  const visitasOtras = rows.filter(r => !normCanon.has(segNorm(r.comuna))); // visitas registradas a algo que no es una comuna de la región
+  const enCanon = rows.filter(r => normCanon.has(segNorm(r.comuna)));
+  const comunasVisitadas = new Set(enCanon.map(r => segNorm(r.comuna)));
+  const comunasSinVisitar = comunasCanonicas.filter(c => !comunasVisitadas.has(segNorm(c)));
 
   return (
     <div>
@@ -413,13 +417,19 @@ function CoberturaEditor({ regionId, rows, fetcher, onChanged, comunasCanonicas 
         </div>
         <div style={{ border: `1px solid ${LIGHTGRAY}`, borderRadius: 8, padding: 12, flex: 1 }}>
           <div style={{ fontSize: 11, color: "#666" }}>Visitas totales registradas</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: NAVY }}>{rows.length}</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: NAVY }}>{enCanon.length}</div>
         </div>
       </div>
 
+      {visitasOtras.length > 0 && (
+        <div style={{ background: "#FFF4D6", borderRadius: 6, padding: "8px 12px", marginBottom: 12, fontSize: 12.5, color: "#7A5A00" }}>
+          ℹ️ {visitasOtras.length} visita(s) registrada(s) a entidades que no son comunas de la región (no cuentan en la cobertura): {[...new Set(visitasOtras.map(v => v.comuna))].join(", ")}
+        </div>
+      )}
+
       {comunasSinVisitar.length > 0 && (
         <div style={{ background: "#FBDADA", borderRadius: 6, padding: "8px 12px", marginBottom: 12, fontSize: 12.5, color: RED }}>
-          ⚠️ Sin visitar ({comunasSinVisitar.length}): {comunasSinVisitar.join(", ")}
+          ⚠️ Sin visitar ({comunasSinVisitar.length}): {comunasSinVisitar.map(segTitulo).join(", ")}
         </div>
       )}
 
@@ -427,7 +437,7 @@ function CoberturaEditor({ regionId, rows, fetcher, onChanged, comunasCanonicas 
         <div style={{ fontSize: 12, fontWeight: 700, color: NAVY_SOFT, marginBottom: 6 }}>Visitas por comuna</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {comunasCanonicas.map(c => (
-            <Pill key={c} tone={visitCounts[c] ? "good" : "neutral"}>{c}: {visitCounts[c] || 0}</Pill>
+            <Pill key={c} tone={visitCounts[segNorm(c)] ? "good" : "neutral"}>{segTitulo(c)}: {visitCounts[segNorm(c)] || 0}</Pill>
           ))}
         </div>
       </div>
@@ -450,7 +460,7 @@ function CoberturaEditor({ regionId, rows, fetcher, onChanged, comunasCanonicas 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <select value={form.comuna} onChange={e => setForm({ ...form, comuna: e.target.value })}
             style={{ flex: 1.5, minWidth: 160, padding: 7, borderRadius: 6, border: `1px solid ${GRAYBLUE}`, fontSize: 13 }}>
-            {comunasCanonicas.map(c => <option key={c} value={c}>{c}</option>)}
+            {comunasCanonicas.map(c => <option key={c} value={segTitulo(c)}>{segTitulo(c)}</option>)}
           </select>
           <input type="date" value={form.fecha_visita} onChange={e => setForm({ ...form, fecha_visita: e.target.value })}
             style={{ flex: 1, minWidth: 130, padding: 7, borderRadius: 6, border: `1px solid ${GRAYBLUE}`, fontSize: 13 }} />
@@ -1216,7 +1226,7 @@ function RegionPanel({ data, fetcher, regionId, onDataChanged }) {
           <div>
             <SectionTitle n="5" title="Cobertura territorial — recorrido de comunas" />
             <CoberturaEditor regionId={regionId} rows={data.s5data || []} fetcher={fetcher} onChanged={onDataChanged}
-              comunasCanonicas={[...new Set((data.comunasTodos || []).map(c => c[0]))].sort()} />
+              comunasCanonicas={(SEG_COMUNAS[regionId] || [...new Set((data.comunasTodos || []).map(c => c[0]))]).slice().sort((a, b) => a.localeCompare(b, "es"))} />
           </div>
         )}
 

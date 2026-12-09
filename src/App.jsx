@@ -2965,6 +2965,7 @@ function SeguimientoInner() {
   const [laReg, setLaReg] = useState(""); const [laCom, setLaCom] = useState(""); const [laRonda, setLaRonda] = useState(""); const [laQ, setLaQ] = useState(""); const [laLim, setLaLim] = useState(40);
   const [cdReg, setCdReg] = useState(false); // vista de región: solo proyectos Chile Despega
   const [semTanda, setSemTanda] = useState("todas"); // todas | 1 | 2
+  const [semPreavs, setSemPreavs] = useState(true); // incluir los PREAVS en el semáforo (apagado = solo PMU y PMB)
   const [semReg, setSemReg] = useState(""); // región del semáforo por comuna
   const [semQ, setSemQ] = useState(""); // búsqueda de comuna en el semáforo
   const [notaAb, setNotaAb] = useState({}); // proyectos con las notas de las URS desplegadas
@@ -3137,7 +3138,7 @@ function SeguimientoInner() {
     for (const x of antesCom) { const m = (comunasPorReg[x.p.region_id] = comunasPorReg[x.p.region_id] || {}); m[x.p.comuna] = (m[x.p.comuna] || 0) + 1; }
     const hayComuna = fCom && fCom.includes("|"); const nomCom = hayComuna ? fCom.slice(fCom.indexOf("|") + 1) : "";
     const monto = (x) => Number(x.p.monto_subdere) || 0;
-    const mm = (n) => "$" + (n / 1e6).toLocaleString("es-CL", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " M"; // millones de pesos
+    const mm = (n) => "$" + (n / 1e6).toLocaleString("es-CL", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " MM"; // millones de pesos (notación chilena: MM = millones)
     for (const x of tablaItems) { const b = porT[x.p.region_id]; if (!b) continue; const m = monto(x); b.t++; b.m += m; if (x.p.solo_resumen) { b.pa++; b.mPa += m; continue; } if (x.est === "sin") { b.sin++; b.mSin += m; } if (x.cur) { b.et[x.cur.etapa] = (b.et[x.cur.etapa] || 0) + 1; b.mEt[x.cur.etapa] = (b.mEt[x.cur.etapa] || 0) + m; } }
     const TT = { t: 0, sin: 0, pa: 0, m: 0, mSin: 0, mPa: 0 };
     SEG_ORDEN.forEach(id => { const b = porT[id]; TT.t += b.t; TT.sin += b.sin; TT.pa += b.pa; TT.m += b.m; TT.mSin += b.mSin; TT.mPa += b.mPa; });
@@ -3158,7 +3159,8 @@ function SeguimientoInner() {
     const nSR = activos.filter(x => x.p.chile_despega && x.p.solo_resumen).length;
     // Semáforo Chile Despega: se recalcula en vivo con lo que hay en el panel (todos los Chile Despega, incluidos los «por aprobar»)
     const tandaDe = (p) => { const r = segNorm(p.ronda_asignacion || ""); return r.includes("1era") ? "1" : r.includes("2da") ? "2" : "0"; };
-    const baseS0 = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)] : [];
+    const baseS0 = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)].filter(x => semPreavs || segGrupoProg(x.p) !== "PREAVS") : [];
+    const nPreavsSem = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)].filter(x => segGrupoProg(x.p) === "PREAVS").length : 0;
     const nTanda = { "1": 0, "2": 0, "0": 0 }; baseS0.forEach(x => { nTanda[tandaDe(x.p)]++; });
     const baseS = semTanda === "todas" ? baseS0 : baseS0.filter(x => tandaDe(x.p) === semTanda);
     const semR0 = new Set(baseS0.map(x => x.p.region_id));
@@ -3313,9 +3315,10 @@ function SeguimientoInner() {
         })()}
         </section>
         {esGab && verSem && <section id="seg-semaforo" className="gsec gsec-sem" aria-labelledby="gs-sem">
-          <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>Semáforo Chile Despega · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}</h2>
+          <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>Semáforo Chile Despega · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}{semPreavs ? "" : " · solo PMU y PMB"}</h2>
           <div className="chips" role="group" aria-label="Tanda" style={{ marginBottom: 8 }}>
             {[["todas", "Ambas tandas"], ["1", "1ª tanda"], ["2", "2ª tanda"]].map(([k, l]) => <button key={k} type="button" className="chip" aria-pressed={semTanda === k} onClick={() => setSemTanda(k)}>{l}</button>)}
+            <button type="button" className="chip" aria-pressed={semPreavs} style={{ marginLeft: 12 }} title={semPreavs ? "Incluidos: PMU + PMB + PREAVS. Toca para ver solo PMU y PMB" : "Excluidos: solo PMU y PMB. Toca para incluir los PREAVS"} onClick={() => setSemPreavs(v => !v)}>{semPreavs ? "✔ Incluye PREAVS" : "Sin PREAVS (solo PMU y PMB)"}{nPreavsSem > 0 ? ` · ${nPreavsSem}` : ""}</button>
           </div>
           {semTanda === "todas" && nTanda["0"] > 0 && <p className="meta">{nTanda["0"]} proyecto{nTanda["0"] === 1 ? "" : "s"} Chile Despega sin tanda identificada (solo se cuentan en «Ambas tandas»).</p>}
           <p className="meta">Se calcula en vivo con lo que registran las URS (hoy {new Date().toLocaleDateString("es-CL")}, {new Date().toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}). Cada celda muestra el N° de proyectos y, abajo, el monto y el % del monto total. Haz clic en un encabezado para ordenar (por defecto, obras iniciadas). Doble clic en «Licitado» abre el registro de licitación.</p>

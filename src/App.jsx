@@ -3183,10 +3183,10 @@ function SeguimientoInner() {
       if (k >= 2 && k <= 4) { r.lh++; r.mlh += m; r.idsLh.push(p.id); }
       if (k >= 5) { r.ob++; r.mob += m; }
     };
-    const semFin = (r) => { const pc = (v) => (r.m ? 100 * v / r.m : 0); return { ...r, ppa: pc(r.mpa), prs: pc(r.mrs), ptr: pc(r.mtr), pba: pc(r.mba), plic: pc(r.mlic), pph: pc(r.mph), plh: pc(r.mlh), pob: pc(r.mob) }; };
+    const semFin = (r) => { const pc = (v) => (r.m ? 100 * v / r.m : 0); return { ...r, ppa: pc(r.mpa), prs: pc(r.mrs), ptr: pc(r.mtr), pba: pc(r.mba), plic: pc(r.mlic), pph: pc(r.mph), plh: pc(r.mlh), pob: pc(r.mob), pge: r.mtr ? 100 * (r.mlh + r.mob) / r.mtr : 0 }; };
     const semAgrupar = (lista, keyFn, initFn) => { const g = {}; for (const x of lista) { const k = keyFn(x); if (!k) continue; if (!g[k]) g[k] = { key: k, ...initFn(x), ...nuevoAcc() }; semAcum(g[k], x); } return Object.values(g).map(semFin); };
     const semTotal = (lista) => semFin(lista.reduce((t, x) => { semAcum(t, x); return t; }, nuevoAcc()));
-    const SEM_VAL = { nom: (r) => r.nom, n: (r) => r.n, pa: (r) => r.ppa, tr: (r) => r.ptr, ba: (r) => r.pph, lh: (r) => r.plh, se: (r) => r.sa, lic: (r) => r.plic, ob: (r) => r.pob };
+    const SEM_VAL = { nom: (r) => r.nom, n: (r) => r.n, pa: (r) => r.ppa, tr: (r) => r.ptr, ba: (r) => r.pph, lh: (r) => r.plh, se: (r) => r.sa, lic: (r) => r.plic, ob: (r) => r.pob, ge: (r) => r.pge };
     const semOrdenar = (rows) => rows.slice().sort((a, b) => {
       const f = SEM_VAL[semOrd.col] || SEM_VAL.ob; const va = f(a), vb = f(b);
       let c = typeof va === "string" ? va.localeCompare(vb, "es") : va - vb; if (semOrd.dir === "desc") c = -c;
@@ -3217,7 +3217,7 @@ function SeguimientoInner() {
       <tr key={r.key} className="sem-sd">
         <td>{pos}</td>
         <td className="sem-n">{r.nom}{!semReg && <small style={{ display: "block", fontWeight: 400 }}>{labelReg(r.reg)}</small>}</td>
-        <td colSpan={6} style={{ color: "var(--muted)" }}>sin dato</td>
+        <td colSpan={7} style={{ color: "var(--muted)" }}>sin dato</td>
       </tr>) : (
       <tr key={esTot ? "tot" : r.key} className={esTot ? "sem-tot" : ""}>
         <td>{pos}</td>
@@ -3230,6 +3230,7 @@ function SeguimientoInner() {
         {celSem(r.ph, r.mph, r.pph, false)}
         {celSem(r.lh, r.mlh, r.plh, true, { onDoubleClick: () => abrirLics(r.idsLh, esTot ? "todos los proyectos de esta vista" : r.nom), title: "Doble clic: ver el registro de licitación de estos proyectos", style: { cursor: "pointer" } })}
         {celSem(r.ob, r.mob, r.pob, true)}
+        {r.tr > 0 ? celSem(r.lh + r.ob, r.mlh + r.mob, r.pge, true) : <td style={{ color: "var(--muted)" }} title="Sin proyectos transferidos: no se puede calcular">–</td>}
       </tr>));
     const semCabecera = (colNom, nomTit) => (
       <thead><tr><th>#</th><SemTh col="nom" title={nomTit}>{colNom}</SemTh>
@@ -3238,7 +3239,8 @@ function SeguimientoInner() {
         <SemTh col="tr" title="Proyectos desde «En preparación de bases» en adelante, que se consideran transferidos. Es la suma de las tres columnas siguientes (bases + licitación + obras)">Transferido</SemTh>
         <SemTh col="ba" title="Aprobados cuyo estado actual, anotado por las URS, es «En preparación de bases»">En preparación de bases</SemTh>
         <SemTh col="lh" title="Estado actual «En licitación», más los adjudicados y contratados (se cuentan como licitación). Doble clic en una celda para ver el registro de licitación">En licitación</SemTh>
-        <SemTh col="ob" title="Estado actual «En obras» o «En cierre»: obras iniciadas">En obras</SemTh></tr></thead>);
+        <SemTh col="ob" title="Estado actual «En obras» o «En cierre»: obras iniciadas">En obras</SemTh>
+        <SemTh col="ge" title="Indicador de avance de gestión de las URS: proyectos «En licitación» (incluye adjudicados y contratados) más «En obras» (incluye cierre). % = ese monto sobre el monto Transferido (los que están desde «En preparación de bases» en adelante)">Avance de gestión<small style={{ display: "block", fontWeight: 400 }}>(licitación + obras) ÷ transferido</small></SemTh></tr></thead>);
     const conSem = esGab && verSem; const sNum = { sem: 2, av: conSem ? 3 : 2, et: conSem ? 4 : 3 };
     const abrirLista = (k) => { setListaAct(v => v === k ? "" : k); setLaReg(""); setLaCom(""); setLaRonda(""); setLaQ(""); setLaLim(40); setTimeout(() => { const el = document.getElementById("seg-lista-act"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120); };
     return (
@@ -3327,7 +3329,7 @@ function SeguimientoInner() {
               {semCabecera("Región", "Región")}
               <tbody>{semFilas(semRows, semTot, true, "TOTAL PAÍS")}</tbody>
             </table></div>)}
-          <p className="meta">✖ rojo: menos de 30% · ▲ amarillo: 30% a 59% · ✔ verde: 60% a 89% · ★ verde oscuro: 90% o más (sobre el monto). <b>Desglose:</b> cada proyecto cae en una sola casilla: Proyectos = En trámite + Transferido (100%), y Transferido = En preparación de bases + En licitación + En obras. «Transferido» son los proyectos desde «En preparación de bases» en adelante (se asume que ya tienen los recursos). «En trámite» son los que aún no tienen transferencia: los no aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo), los que las URS marcaron «En trámite» y, para efectos del semáforo, todos los que las URS nunca han actualizado. «En licitación» incluye adjudicados y contratados; «En obras» incluye los que están en cierre.</p>
+          <p className="meta">✖ rojo: menos de 30% · ▲ amarillo: 30% a 59% · ✔ verde: 60% a 89% · ★ verde oscuro: 90% o más (sobre el monto). <b>Desglose:</b> cada proyecto cae en una sola casilla: Proyectos = En trámite + Transferido (100%), y Transferido = En preparación de bases + En licitación + En obras. «Transferido» son los proyectos desde «En preparación de bases» en adelante (se asume que ya tienen los recursos). «En trámite» son los que aún no tienen transferencia: los no aprobados en el sistema (Elegible, Asignado, En Resolución, En Oficio u otro estado previo), los que las URS marcaron «En trámite» y, para efectos del semáforo, todos los que las URS nunca han actualizado. «En licitación» incluye adjudicados y contratados; «En obras» incluye los que están en cierre. <b>Avance de gestión</b> = (En licitación + En obras) ÷ Transferido: es el indicador de gestión de las URS. Mide cuánto de lo que ya tiene recursos está licitado o en obras, así que no penaliza a una región por los proyectos en trámite. Muestra el N° de proyectos licitados o en obra y, abajo, el % del monto transferido. No es una fase aparte: suma dos de las columnas anteriores.</p>
           <h2 id="seg-sem-comunas" style={{ marginTop: 22 }}><span className="gnum gsub" aria-hidden="true">{sNum.sem}.1</span>Semáforo por comuna{semReg ? " · Región de " + labelReg(semReg) : ""}</h2>
           <div className="chips" role="group" aria-label="Región del semáforo por comuna" style={{ alignItems: "center" }}>
             <label htmlFor="seg-semreg" style={{ fontWeight: 700 }}>Región:</label>

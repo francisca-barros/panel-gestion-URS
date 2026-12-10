@@ -1955,7 +1955,7 @@ const SEG_CSS = `.seg{--bg: #FFFFFF; --panel: #EDF0F5; --card: #FFFFFF; --ink: #
 .seg .toast button{background: none; border: 0; color: var(--accent); text-decoration: underline; font-weight: 700; cursor: pointer; min-height: 40px;}
 .seg .foot{margin-top: 28px; color: var(--muted); font-size: 12px; max-width: 90ch;}
 @media (max-width: 600px){.seg h1{font-size: 21px;} .seg .bar{grid-template-columns: 1fr 52px;} .seg .bar .track{grid-column: 1 / -1; grid-row: 2;}}
-.seg .gate{display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); margin-top: 12px;}
+.seg .gate{display: grid; gap: 8px; grid-template-columns: 1fr; max-width: 520px; margin-top: 12px;} .seg .gate .who-opt{width: 100%; min-height: 52px;}
 .seg .who[hidden], .seg .note[hidden]{display: none;}
 .seg .who-opt{text-align: left; font-size: 17px; min-height: 56px;}
 .seg .who{display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 8px 0 16px;}
@@ -2999,7 +2999,7 @@ function SeguimientoInner() {
   const regs = useMemo(() => { const m = {}; if (datos) for (const r of datos.reg) m[r.id] = r; return m; }, [datos]);
   const labelReg = (id) => (regs[id] && regs[id].label) || SEG_LABEL_FALLBACK[id] || id;
   const nombreJefe = (id) => (regs[id] && regs[id].jefe_urs) || null;
-  const quien = (a) => (a === "gab" ? "Gabinete" : (nombreJefe(a) ? `${nombreJefe(a)} (${labelReg(a)})` : `Jefe/a URS · Región de ${labelReg(a)}`));
+  const quien = (a) => (a === "gab" ? "Gabinete" : a === "pres" ? "Presidencia" : (nombreJefe(a) ? `${nombreJefe(a)} (${labelReg(a)})` : `Jefe/a URS · Región de ${labelReg(a)}`));
 
   const itemsAll = useMemo(() => {
     if (!datos) return [];
@@ -3030,7 +3030,7 @@ function SeguimientoInner() {
   );
   if (!datos) return <div className="seg"><style>{SEG_CSS}</style><div className="wrap"><p>Cargando seguimiento…</p></div></div>;
 
-  const esGab = as === "gab";
+  const esGab = as === "gab" || as === "pres"; // «Presidencia» tiene hoy los mismos permisos que Gabinete
   const asValido = esGab || SEG_ORDEN.includes(as);
   const region = esGab ? drill : as;
 
@@ -3041,7 +3041,7 @@ function SeguimientoInner() {
   const addAn = (row) => setDatos(d => ({ ...d, an: [...d.an, row] }));
   const patchAn = (id, patch) => setDatos(d => ({ ...d, an: d.an.map(a => (a.id === id ? { ...a, ...patch } : a)) }));
   const patchPr = (id, patch) => setDatos(d => ({ ...d, pr: d.pr.map(p => (p.id === id ? { ...p, ...patch } : p)) }));
-  const perfil = esGab ? "gabinete" : as;
+  const perfil = as === "pres" ? "presidencia" : esGab ? "gabinete" : as;
   const autor = quien(as);
 
   async function nuevaAnotacion(it, campos) {
@@ -3105,9 +3105,10 @@ function SeguimientoInner() {
   const Puerta = () => (
     <>
       <h2>¿Quién eres?</h2>
-      <p className="meta">Elige tu nombre para entrar.</p>
+      <p className="meta">Elige tu nombre para entrar. Las regiones van de norte a sur.</p>
       <div className="gate">
         <button type="button" className="btn who-opt main" onClick={() => elegir("gab")}>Gabinete</button>
+        <button type="button" className="btn who-opt main" onClick={() => elegir("pres")}>Presidencia</button>
         {SEG_ORDEN.map(id => (
           <button key={id} type="button" className="btn who-opt" onClick={() => elegir(id)}>
             {nombreJefe(id) ? <>{nombreJefe(id)}<br /><small className="meta">Región de {labelReg(id)}</small></> : <>Jefe/a URS · Región de {labelReg(id)}</>}

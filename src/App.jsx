@@ -1882,6 +1882,7 @@ const SEG_CSS = `.seg{--bg: #FFFFFF; --panel: #EDF0F5; --card: #FFFFFF; --ink: #
 @media (max-width: 1000px){.seg .sem{font-size: 11px;} .seg .sem td, .seg .sem th{padding: 3px 2px;} .seg .sem th{font-size: 10px;}}
 .seg .sem .sem-e{background:#8fd9a8; color:#063d1c;} .seg .sem .sem-v{background:#c9efd5; color:#0b5a2a;} .seg .sem .sem-a{background:#fff0b3; color:#7a5b00;} .seg .sem .sem-r{background:#f9cdd0; color:#8a1520;}
 .seg .sem tr.sem-tot td{border-top:3px solid var(--primary); font-weight:800;}
+.seg .sem th.sem-gap, .seg .sem tr td.sem-gap{width:14px; min-width:14px; max-width:14px; padding:0 !important; border:0 !important; background:transparent !important; box-shadow:none !important;}
 .seg .chips{display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px;}
 .seg .chip{border: 2px solid var(--line); background: var(--bg); border-radius: 22px; padding: 8px 14px; min-height: 44px; cursor: pointer;}
 .seg .chip[aria-pressed="true"]{background: var(--primary); border-color: var(--primary); color: var(--onprimary);}
@@ -3217,7 +3218,7 @@ function SeguimientoInner() {
       <tr key={r.key} className="sem-sd">
         <td>{pos}</td>
         <td className="sem-n">{r.nom}{!semReg && <small style={{ display: "block", fontWeight: 400 }}>{labelReg(r.reg)}</small>}</td>
-        <td colSpan={7} style={{ color: "var(--muted)" }}>sin dato</td>
+        <td colSpan={8} style={{ color: "var(--muted)" }}>sin dato</td>
       </tr>) : (
       <tr key={esTot ? "tot" : r.key} className={esTot ? "sem-tot" : ""}>
         <td>{pos}</td>
@@ -3230,6 +3231,7 @@ function SeguimientoInner() {
         {celSem(r.ph, r.mph, r.pph, false)}
         {celSem(r.lh, r.mlh, r.plh, true, { onDoubleClick: () => abrirLics(r.idsLh, esTot ? "todos los proyectos de esta vista" : r.nom), title: "Doble clic: ver el registro de licitación de estos proyectos", style: { cursor: "pointer" } })}
         {celSem(r.ob, r.mob, r.pob, true)}
+        <td className="sem-gap" aria-hidden="true" />
         {r.tr > 0 ? celSem(r.lh + r.ob, r.mlh + r.mob, r.pge, true) : <td style={{ color: "var(--muted)" }} title="Sin proyectos transferidos: no se puede calcular">–</td>}
       </tr>));
     const semCabecera = (colNom, nomTit) => (
@@ -3240,6 +3242,7 @@ function SeguimientoInner() {
         <SemTh col="ba" title="Aprobados cuyo estado actual, anotado por las URS, es «En preparación de bases»">En preparación de bases</SemTh>
         <SemTh col="lh" title="Estado actual «En licitación», más los adjudicados y contratados (se cuentan como licitación). Doble clic en una celda para ver el registro de licitación">En licitación</SemTh>
         <SemTh col="ob" title="Estado actual «En obras» o «En cierre»: obras iniciadas">En obras</SemTh>
+        <th className="sem-gap" aria-hidden="true" />
         <SemTh col="ge" title="Indicador de avance de gestión de las URS: proyectos «En licitación» (incluye adjudicados y contratados) más «En obras» (incluye cierre). % = ese monto sobre el monto Transferido (los que están desde «En preparación de bases» en adelante)">Avance de gestión<small style={{ display: "block", fontWeight: 400 }}>(licitación + obras) ÷ transferido</small></SemTh></tr></thead>);
     const conSem = esGab && verSem; const sNum = { sem: 2, av: conSem ? 3 : 2, et: conSem ? 4 : 3 };
     const abrirLista = (k) => { setListaAct(v => v === k ? "" : k); setLaReg(""); setLaCom(""); setLaRonda(""); setLaQ(""); setLaLim(40); setTimeout(() => { const el = document.getElementById("seg-lista-act"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120); };

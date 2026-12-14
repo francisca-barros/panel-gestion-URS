@@ -2405,7 +2405,7 @@ function HojaCarga({ ctx }) {
     const [err, setErr] = useState("");
     const [nGuardados, setNGuardados] = useState(0);
     const [cdTxt, setCdTxt] = useState("");
-    const [soloAct, setSoloAct] = useState(!!esGab); // gabinete: por defecto solo actualiza lo que ya está en el panel
+    const [modo, setModo] = useState(esGab ? "agregar" : "ambos"); // gabinete: por defecto SOLO agrega proyectos nuevos y no toca los existentes
     const [cdAgregar, setCdAgregar] = useState(false);
     const [incGir, setIncGir] = useState(true); // incluir los «100% Girado» de cualquier año
     async function leer(file) {
@@ -2429,13 +2429,31 @@ function HojaCarga({ ctx }) {
           const patch = {};
           if (x.estado && x.estado !== (p.estado_subdere || "")) patch.estado_subdere = x.estado;
           if (x.fecha && x.fecha !== String(p.fecha_aprobacion || "").slice(0, 10)) patch.fecha_aprobacion = x.fecha;
-          if (Object.keys(patch).length) r.actualizar.push({ id: p.id, patch });
+          if (Object.keys(patch).length) r.actualizar.push({ id: p.id, patch, antes: { estado_subdere: p.estado_subdere || "", fecha_aprobacion: String(p.fecha_aprobacion || "").slice(0, 10) } });
         }
         setRes(r); setFase("resumen");
       } catch (e) { setErr("No pude leer el archivo: " + (e.message || e) + ". Guárdalo como .xlsx o .csv y vuelve a intentar."); setFase("elegir"); }
     }
-    const recsG = res ? res.recs.filter(r => !soloAct || (cdAgregar && r.chile_despega)) : [];
-    const nAct = res && res.actualizar ? res.actualizar.length : 0;
+    // Modos: "agregar" = solo proyectos nuevos (no modifica ninguno existente); "ambos"; "actualizar" = solo modifica existentes
+    const aplicaAct = modo !== "agregar";
+    const rr = res ? { ...res, actualizar: aplicaAct ? res.actualizar : [], reintegrar: aplicaAct ? res.reintegrar : [], promover: aplicaAct ? res.promover : [], marcar: aplicaAct ? res.marcar : [] } : null;
+    const recsG = res ? res.recs.filter(r => modo !== "actualizar" || (cdAgregar && r.chile_despega)) : [];
+    const nAct = rr && rr.actualizar ? rr.actualizar.length : 0;
+    // Vista previa de lo que se modificaría en proyectos que ya existen (antes → después)
+    const vp = [];
+    if (res) {
+      const pId = new Map(datos.pr.map(p => [p.id, p]));
+      const fila = (id, cambio) => { const p = pId.get(id) || {}; vp.push({ codigo: p.codigo || "", comuna: p.comuna || "", nombre: p.nombre || "", cambio }); };
+      const v = (x) => (x ? `«${x}»` : "(sin dato)");
+      for (const x of (res.actualizar || [])) {
+        if (x.patch.estado_subdere !== undefined) fila(x.id, `Estado SUBDERE: ${v(x.antes.estado_subdere)} → ${v(x.patch.estado_subdere)}`);
+        if (x.patch.fecha_aprobacion !== undefined) fila(x.id, `Fecha de aprobación: ${v(x.antes.fecha_aprobacion)} → ${v(x.patch.fecha_aprobacion)}`);
+      }
+      for (const x of (res.promover || [])) fila(x.id, `Pasa de «por aprobar» al seguimiento de las URS${x.estado ? ` (estado → «${x.estado}»)` : ""}`);
+      for (const id of (res.reintegrar || [])) fila(id, "Estaba retirado: se reintegra al seguimiento");
+      for (const id of (res.marcar || [])) fila(id, "Se marca como Chile Despega");
+    }
+    const vpRes = {}; for (const x of vp) vpRes[x.cambio] = (vpRes[x.cambio] || 0) + 1;
     async function guardar() {
       setFase("guardando"); setErr("");
       try {
@@ -2445,15 +2463,15 @@ function HojaCarga({ ctx }) {
           await fetcher.insertMany("seg_proyectos", recsG.slice(i, i + LOTE));
           n += Math.min(LOTE, recsG.length - i); setNGuardados(n);
         }
-        for (const x of (res.actualizar || [])) await fetcher.updateRow("seg_proyectos", x.id, x.patch);
-        const rein = res.reintegrar || [];
+        for (const x of (rr.actualizar || [])) await fetcher.updateRow("seg_proyectos", x.id, x.patch);
+        const rein = rr.reintegrar || [];
         for (let i = 0; i < rein.length; i += 150) {
           const lote = rein.slice(i, i + 150);
           await fetcher.insertMany("seg_anotaciones", lote.map(id => ({ proyecto_id: id, tipo: "reintegro", etapa: null, fecha: segHoy(), nota: "Reintegrado al volver a cargarlo desde Excel", autor, perfil: esGab ? "gabinete" : as })));
           await fetcher.updateWhere("seg_proyectos", `id=in.(${lote.join(",")})`, { activo: true });
         }
-        for (const x of (res.promover || [])) await fetcher.updateRow("seg_proyectos", x.id, { solo_resumen: false, estado_subdere: x.estado || null, ...(x.fecha ? { fecha_aprobacion: x.fecha } : {}) });
-        for (let i = 0; i < (res.marcar || []).length; i += 150) await fetcher.updateWhere("seg_proyectos", `id=in.(${res.marcar.slice(i, i + 150).join(",")})`, { chile_despega: true });
+        for (const x of (rr.promover || [])) await fetcher.updateRow("seg_proyectos", x.id, { solo_resumen: false, estado_subdere: x.estado || null, ...(x.fecha ? { fecha_aprobacion: x.fecha } : {}) });
+        for (let i = 0; i < (rr.marcar || []).length; i += 150) await fetcher.updateWhere("seg_proyectos", `id=in.(${rr.marcar.slice(i, i + 150).join(",")})`, { chile_despega: true });
         recargar(); setFase("listo");
       } catch (e) { setErr(`Se guardaron ${nGuardados} proyectos y luego falló: ${segMsgError(e)}. Vuelve a cargar el mismo archivo: los ya guardados se omiten.`); recargar(); setFase("resumen"); }
     }
@@ -2462,7 +2480,7 @@ function HojaCarga({ ctx }) {
       <Hoja titulo="Cargar proyectos desde Excel" onClose={() => setHoja(null)}>
         <h2>Cargar proyectos desde Excel</h2>
         {fase === "elegir" && <>
-          <p className="meta">Sirve el listado de SUBDERE en línea (.xls), un .xlsx o un .csv. {esGab ? "Se aceptan todas las regiones." : `Solo se aceptan proyectos de la región de ${labelReg(as)}.`} Solo entran proyectos desde Aprobado en adelante. {esGab ? "Por defecto solo se actualizan los que ya están en el panel; puedes cambiarlo al ver el resumen." : "Los códigos que ya existen se omiten."}</p>
+          <p className="meta">Sirve el listado de SUBDERE en línea (.xls), un .xlsx o un .csv. {esGab ? "Se aceptan todas las regiones." : `Solo se aceptan proyectos de la región de ${labelReg(as)}.`} Solo entran proyectos desde Aprobado en adelante. {esGab ? "Al ver el resumen eliges si solo agregas los nuevos (opción por defecto, no modifica nada de lo que ya está) o también actualizas los existentes, con una vista previa de cada cambio." : "Los códigos que ya existen se omiten."}</p>
           {esGab && <div className="fld"><label htmlFor="seg-cdl">Lista Chile Despega (opcional)</label>
             <textarea id="seg-cdl" style={{ minHeight: 90 }} value={cdTxt} onChange={e => setCdTxt(e.target.value)} placeholder="Pega aquí los códigos Chile Despega, uno por línea" />
             <p className="meta">Los proyectos de esta lista entran aunque estén en «100% Girado» o aún sin aprobar (estos últimos entran igual con seguimiento detallado: las URS los ven y los actualizan), quedan marcados como Chile Despega y los que ya estaban cargados también se marcan. Pega la lista ANTES de elegir el archivo.</p></div>}
@@ -2472,20 +2490,34 @@ function HojaCarga({ ctx }) {
         {fase === "leyendo" && <p>Leyendo el archivo… puede tardar unos segundos.</p>}
         {(fase === "resumen" || fase === "guardando") && st && <>
           {esGab && <div className="fld" style={{ marginBottom: 8 }}>
-            <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 700 }}><input type="checkbox" checked={soloAct} onChange={e => setSoloAct(e.target.checked)} /> Solo actualizar los proyectos que ya están en el panel (no agregar nuevos)</label>
-            {soloAct && res.nCD > 0 && <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}><input type="checkbox" checked={cdAgregar} onChange={e => setCdAgregar(e.target.checked)} /> Agregar también los de la lista Chile Despega que falten en el panel ({res.recs.filter(r => r.chile_despega).length})</label>}
-            {soloAct && <p className="meta">Se actualizan el estado y la fecha de aprobación de los que ya están, y los «por aprobar» ya aprobados pasan al seguimiento de las URS. No se agrega ningún proyecto nuevo{res.nCD > 0 && !cdAgregar ? ", ni siquiera de la lista Chile Despega" : ""}.</p>}
+            <p style={{ fontWeight: 700, margin: "0 0 6px" }}>¿Qué hacer con este archivo?</p>
+            {[["agregar", "Solo agregar los proyectos nuevos", "no modifica ningún proyecto que ya está en el panel"], ["ambos", "Agregar los nuevos y actualizar los que ya están", ""], ["actualizar", "Solo actualizar los que ya están", "no agrega proyectos nuevos"]].map(([k, t, d]) => (
+              <label key={k} style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "4px 0" }}><input type="radio" name="seg-modo" checked={modo === k} onChange={() => setModo(k)} /><span><b>{t}</b>{d && <span className="meta"> · {d}</span>}</span></label>
+            ))}
+            {modo === "actualizar" && res.nCD > 0 && <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}><input type="checkbox" checked={cdAgregar} onChange={e => setCdAgregar(e.target.checked)} /> Agregar también los de la lista Chile Despega que falten en el panel ({res.recs.filter(r => r.chile_despega).length})</label>}
           </div>}
           <div className="kpis">
             <div className="kpi"><b>{recsG.length}</b><span>proyectos nuevos que entran</span></div>
-            {soloAct && res.recs.length - recsG.length > 0 && <div className="kpi"><b>{res.recs.length - recsG.length}</b><span>proyectos nuevos del archivo que NO se agregan</span></div>}
+            {modo === "actualizar" && res.recs.length - recsG.length > 0 && <div className="kpi"><b>{res.recs.length - recsG.length}</b><span>proyectos nuevos del archivo que NO se agregan</span></div>}
             {nAct > 0 && <div className="kpi"><b>{nAct}</b><span>ya estaban y se actualizan (estado o fecha de aprobación)</span></div>}
-            {(res.reintegrar || []).length > 0 && <div className="kpi"><b>{res.reintegrar.length}</b><span>estaban retirados y se reintegran</span></div>}
+            {(rr.reintegrar || []).length > 0 && <div className="kpi"><b>{rr.reintegrar.length}</b><span>estaban retirados y se reintegran</span></div>}
             <div className="kpi"><b>{st.yaExistian}</b><span>ya estaban en el panel</span></div>
-            {(res.promover || []).length > 0 && <div className="kpi"><b>{res.promover.length}</b><span>estaban «por aprobar» y ya se aprobaron: pasan al seguimiento de las URS</span></div>}
+            {(rr.promover || []).length > 0 && <div className="kpi"><b>{rr.promover.length}</b><span>estaban «por aprobar» y ya se aprobaron: pasan al seguimiento de las URS</span></div>}
             <div className="kpi"><b>{res.rechazos.length}</b><span>rechazados</span></div>
           </div>
-          {res.nCD > 0 && <p className="meta"><b>Chile Despega:</b> la lista trae {res.nCD} códigos. Entran {st.cdNuevos} nuevos (de ellos {st.cdGirado} en «100% Girado» y {st.cdSoloRes} aún sin aprobar en SUBDERE, que entran igual con seguimiento detallado) y se marcan {res.marcar.length} que ya estaban cargados.</p>}
+          {vp.length > 0 && <>
+            <p className="meta" style={{ marginTop: 10 }}><b>Vista previa: cambios en proyectos que ya existen ({vp.length})</b>{aplicaAct ? " — se aplican al guardar." : " — con «Solo agregar» NO se aplica ninguno. Elige otra opción para aplicarlos."}</p>
+            <div className="tw"><table><thead><tr><th>Cambio</th><th>Proyectos</th></tr></thead><tbody>
+              {Object.entries(vpRes).sort((a, b) => b[1] - a[1]).map(([c, n]) => <tr key={c}><td style={{ textAlign: "left", whiteSpace: "normal" }}>{c}</td><td>{n}</td></tr>)}
+            </tbody></table></div>
+            <details style={{ marginTop: 8 }}><summary style={{ cursor: "pointer", fontWeight: 700 }}>Ver el detalle proyecto por proyecto</summary>
+              <div className="tw"><table><thead><tr><th>Código</th><th>Comuna</th><th>Proyecto</th><th>Cambio</th></tr></thead><tbody>
+                {vp.slice(0, 200).map((x, i) => <tr key={i}><td style={{ textAlign: "left" }}>{x.codigo}</td><td style={{ textAlign: "left" }}>{x.comuna}</td><td style={{ textAlign: "left", whiteSpace: "normal" }}>{x.nombre.slice(0, 70)}</td><td style={{ textAlign: "left", whiteSpace: "normal" }}>{x.cambio}</td></tr>)}
+              </tbody></table></div>
+              {vp.length > 200 && <p className="meta">…y {vp.length - 200} más.</p>}
+            </details>
+          </>}
+          {res.nCD > 0 && <p className="meta"><b>Chile Despega:</b> la lista trae {res.nCD} códigos. Entran {st.cdNuevos} nuevos (de ellos {st.cdGirado} en «100% Girado» y {st.cdSoloRes} aún sin aprobar en SUBDERE, que entran igual con seguimiento detallado) y se marcan {rr.marcar.length} que ya estaban cargados.</p>}
           {st.catGirado > 0 && <p className="meta"><b>Catástrofe:</b> entran {st.catGirado} proyectos nuevos de catástrofe que están en «100% Girado» (se incluyen aunque ese estado normalmente queda fuera).</p>}
           {st.girOtros > 0 && <p className="meta"><b>Otros 100% Girado (cualquier año):</b> entran {st.girOtros} proyectos nuevos. Si es más de lo que esperabas, cancela y vuelve a cargar con la casilla «Incluir los 100% Girado» desmarcada.</p>}
           {st.g26 > 0 && <p className="meta"><b>100% Girado aprobados en 2026:</b> entran {st.g26} proyectos nuevos (se incluyen aunque ese estado normalmente queda fuera).</p>}
@@ -2499,12 +2531,12 @@ function HojaCarga({ ctx }) {
           </>}
           {err && <p className="meta" style={{ color: "var(--alert)", fontWeight: 700 }}>{err}</p>}
           <div className="actions" style={{ marginTop: 12 }}>
-            {(recsG.length > 0 || nAct > 0 || res.marcar.length > 0 || (res.reintegrar || []).length > 0 || (res.promover || []).length > 0) && <button type="button" className="btn main" disabled={fase === "guardando"} onClick={guardar}>{fase === "guardando" ? `Guardando… ${nGuardados} de ${recsG.length}` : ("Guardar: " + [recsG.length > 0 ? `${recsG.length} nuevos` : null, nAct > 0 ? `actualizar ${nAct}` : null, (res.promover || []).length > 0 ? `${res.promover.length} pasan a aprobados` : null, (res.reintegrar || []).length > 0 ? `reintegrar ${res.reintegrar.length}` : null, res.marcar.length > 0 ? `marcar ${res.marcar.length} Chile Despega` : null].filter(Boolean).join(" · "))}</button>}
+            {(recsG.length > 0 || nAct > 0 || rr.marcar.length > 0 || (rr.reintegrar || []).length > 0 || (rr.promover || []).length > 0) && <button type="button" className="btn main" disabled={fase === "guardando"} onClick={guardar}>{fase === "guardando" ? `Guardando… ${nGuardados} de ${recsG.length}` : ("Guardar: " + [recsG.length > 0 ? `${recsG.length} nuevos` : null, nAct > 0 ? `actualizar ${nAct}` : null, (rr.promover || []).length > 0 ? `${rr.promover.length} pasan a aprobados` : null, (rr.reintegrar || []).length > 0 ? `reintegrar ${rr.reintegrar.length}` : null, rr.marcar.length > 0 ? `marcar ${rr.marcar.length} Chile Despega` : null].filter(Boolean).join(" · "))}</button>}
             <button type="button" className="btn" onClick={() => setHoja(null)}>Cancelar</button>
           </div>
         </>}
         {fase === "listo" && <>
-          <p><b>{`Listo: ${nGuardados} proyectos nuevos, ${nAct} actualizados, ${(res.promover || []).length} pasaron a aprobados${res.marcar.length > 0 ? `, ${res.marcar.length} marcados Chile Despega` : ""}${(res.reintegrar || []).length > 0 ? `, ${res.reintegrar.length} reintegrados` : ""}.`}</b></p>
+          <p><b>{`Listo: ${nGuardados} proyectos nuevos, ${nAct} actualizados, ${(rr.promover || []).length} pasaron a aprobados${rr.marcar.length > 0 ? `, ${rr.marcar.length} marcados Chile Despega` : ""}${(rr.reintegrar || []).length > 0 ? `, ${rr.reintegrar.length} reintegrados` : ""}.`}</b></p>
           <div className="actions"><button type="button" className="btn main" onClick={() => setHoja(null)}>Cerrar</button></div>
         </>}
         {err && fase === "elegir" && <p className="meta" style={{ color: "var(--alert)", fontWeight: 700 }}>{err}</p>}

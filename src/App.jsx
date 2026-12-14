@@ -1783,7 +1783,7 @@ const SEG_ALIAS = {
   comuna: ["comuna"],
   programa: ["programa"],
   nombre: ["nombre proyecto", "nombre"],
-  monto: ["aporte subdere ($)", "aporte subdere", "monto subdere", "monto"],
+  monto: ["aporte subdere ($)", "aporte subdere", "monto aporte subdere", "monto subdere", "monto"],
   estado: ["estado", "estado subdere"],
   anio: ["ano creacion", "anio creacion"],
   faprob: ["fecha aprobacion", "fecha de aprobacion"],
@@ -1791,11 +1791,13 @@ const SEG_ALIAS = {
   plan: ["plan"],
 };
 function segRegionId(v) {
-  const s = segNorm(v);
+  // Se ignoran los apóstrofes (O'Higgins, O´Higgins, O’Higgins) y los puntos, porque cada archivo los escribe distinto
+  const lim = (x) => segNorm(x).replace(/['´`’‘.]/g, "");
+  const s = lim(v);
   if (!s) return null;
   if (/^\d+$/.test(s)) return SEG_REG_ID[+s] || null;
-  for (const c of Object.keys(SEG_REG)) if (segNorm(SEG_REG[c]) === s) return SEG_REG_ID[c];
-  for (const c of Object.keys(SEG_REG)) if (s.includes(segNorm(SEG_REG[c]))) return SEG_REG_ID[c];
+  for (const c of Object.keys(SEG_REG)) if (lim(SEG_REG[c]) === s) return SEG_REG_ID[c];
+  for (const c of Object.keys(SEG_REG)) if (s.includes(lim(SEG_REG[c]))) return SEG_REG_ID[c];
   return null;
 }
 // Analiza la matriz leída. regionPermitida: id de región (jefe URS) o null (gabinete: todas)

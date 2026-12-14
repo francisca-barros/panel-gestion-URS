@@ -2951,8 +2951,8 @@ function SeguimientoInner() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [tick, setTick] = useState(0);
-  const [as, setAs] = useState(() => { try { return localStorage.getItem("seg-as") || ""; } catch (e) { return ""; } });
-  const [pv, setPv] = useState(() => { try { return localStorage.getItem("seg-pv") || ""; } catch (e) { return ""; } }); // Presidencia: segunda selección ("preavs" | "otros")
+  const [as, setAs] = useState(""); // siempre se pregunta «¿Quién eres?» al entrar (no se recuerda la elección)
+  const [pv, setPv] = useState(""); // Presidencia: segunda selección ("preavs" | "otros")
   const [drill, setDrill] = useState(null);
   const [flt, setFlt] = useState("all");
   const [q, setQ] = useState("");
@@ -3042,9 +3042,9 @@ function SeguimientoInner() {
   const simple = as === "pres" && pv === "preavs"; // vista PREAVS de Presidencia: lo más simple posible (sin filtros ni herramientas de administración)
   const region = esGab ? drill : as;
 
-  const elegir = (a) => { try { localStorage.setItem("seg-as", a); } catch (e) { /* sin almacenamiento */ } setAs(a); setPv(""); try { localStorage.removeItem("seg-pv"); } catch (e) { /* ignorar */ } setDrill(null); setLim(25); setFlt("all"); setQ(""); setCom(""); setEtp(""); setPrg(""); window.scrollTo(0, 0); };
-  const elegirPv = (v) => { try { if (v) localStorage.setItem("seg-pv", v); else localStorage.removeItem("seg-pv"); } catch (e) { /* sin almacenamiento */ } setPv(v); setDrill(null); setHoja(null); window.scrollTo(0, 0); };
-  const cambiar = () => { try { localStorage.removeItem("seg-as"); localStorage.removeItem("seg-pv"); } catch (e) { /* ignorar */ } setAs(""); setPv(""); setDrill(null); setHoja(null); };
+  const elegir = (a) => { setAs(a); setPv(""); setDrill(null); setLim(25); setFlt("all"); setQ(""); setCom(""); setEtp(""); setPrg(""); window.scrollTo(0, 0); };
+  const elegirPv = (v) => { setPv(v); setDrill(null); setHoja(null); window.scrollTo(0, 0); };
+  const cambiar = () => { setAs(""); setPv(""); setDrill(null); setHoja(null); };
   const mostrarToast = (msg, undo) => { setToast({ msg, undo }); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 8000); };
   const recargar = () => setTick(t => t + 1);
   const addAn = (row) => setDatos(d => ({ ...d, an: [...d.an, row] }));
@@ -3280,7 +3280,7 @@ function SeguimientoInner() {
           {!simple && <button type="button" className="btn main" onClick={() => setHoja({ tipo: "carga" })}>＋ Cargar desde Excel</button>}
           {!simple && <button type="button" className="btn" onClick={() => setHoja({ tipo: "agregar" })}>＋ Agregar a mano</button>}
           <button type="button" className="btn" title="Descarga un Excel con los proyectos de todas las regiones" onClick={() => descargar(SEG_ORDEN, "proyectos_seguimiento_todas_las_regiones")}>⤓ Descargar Excel</button>
-          {esGab && <button type="button" className="btn" aria-pressed={verSem} onClick={() => setVerSem(v => !v)}>{verSem ? "Ocultar semáforo" : "Semáforo Chile Despega"}</button>}
+          {esGab && <button type="button" className="btn" aria-pressed={verSem} onClick={() => setVerSem(v => !v)}>{verSem ? "Ocultar semáforo" : (simple ? "Semáforo PREAVS" : "Semáforo Chile Despega")}</button>}
         </div>
         {!simple && <div className="actions" style={{ marginBottom: 18, gap: 6 }}>
           {esGab && <button type="button" className="btn sm" style={{ fontSize: 12, padding: "3px 10px", minHeight: 30 }} onClick={() => setHoja({ tipo: "cd" })}>Marcar proyectos Chile Despega</button>}
@@ -3341,7 +3341,7 @@ function SeguimientoInner() {
         })()}
         </section>
         {esGab && verSem && <section id="seg-semaforo" className="gsec gsec-sem" aria-labelledby="gs-sem">
-          <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>Semáforo Chile Despega · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}{semPreavs || (as === "pres" && pv) ? "" : " · solo PMU y PMB"}</h2>
+          <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>{simple ? "Semáforo PREAVS" : "Semáforo Chile Despega"} · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}{semPreavs || (as === "pres" && pv) ? "" : " · solo PMU y PMB"}</h2>
           <div className="chips" role="group" aria-label="Tanda" style={{ marginBottom: 8 }}>
             {[["todas", "Ambas tandas"], ["1", "1ª tanda"], ["2", "2ª tanda"]].map(([k, l]) => <button key={k} type="button" className="chip" aria-pressed={semTanda === k} onClick={() => setSemTanda(k)}>{l}</button>)}
             {!(as === "pres" && pv) && <button type="button" className="chip" aria-pressed={semPreavs} style={{ marginLeft: 12 }} title={semPreavs ? "Incluidos: PMU + PMB + PREAVS. Toca para ver solo PMU y PMB" : "Excluidos: solo PMU y PMB. Toca para incluir los PREAVS"} onClick={() => setSemPreavs(v => !v)}>{semPreavs ? "✔ Incluye PREAVS" : "Sin PREAVS (solo PMU y PMB)"}{nPreavsSem > 0 ? ` · ${nPreavsSem}` : ""}</button>}

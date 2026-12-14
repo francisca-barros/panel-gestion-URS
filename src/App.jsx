@@ -1799,7 +1799,7 @@ function segRegionId(v) {
   return null;
 }
 // Analiza la matriz leída. regionPermitida: id de región (jefe URS) o null (gabinete: todas)
-function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigosCD = new Set(), codigosRetirados = new Set(), codigosSoloRes = new Set() }) {
+function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigosCD = new Set(), codigosRetirados = new Set(), codigosSoloRes = new Set(), incluirGirado = true }) {
   let hi = -1, col = {};
   for (let i = 0; i < Math.min(matriz.length, 40) && hi < 0; i++) {
     const celdas = matriz[i].map(segNorm);
@@ -1811,7 +1811,7 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
   }
   if (hi < 0) return { error: "No reconozco las columnas. El archivo debe traer al menos: Región, Comuna, Programa y Nombre Proyecto (como el listado de SUBDERE en línea)." };
   const get = (f, r) => (col[f] == null ? "" : String(r[col[f]] == null ? "" : r[col[f]]).replace(/\s+/g, " ").trim());
-  const st = { leidas: 0, fueraAlcance: 0, otraRegion: 0, yaExistian: 0, reintegrar: [], promover: [], existentes: [], cdSoloRes: 0, cdNuevos: 0, cdGirado: 0, catGirado: 0, g26: 0, sinEstado: col.estado == null };
+  const st = { leidas: 0, fueraAlcance: 0, otraRegion: 0, yaExistian: 0, reintegrar: [], promover: [], existentes: [], cdSoloRes: 0, cdNuevos: 0, cdGirado: 0, catGirado: 0, g26: 0, girOtros: 0, sinEstado: col.estado == null };
   const recs = [], rechazos = [], vistos = new Set();
   for (let i = hi + 1; i < matriz.length; i++) {
     const r = matriz[i];
@@ -1823,8 +1823,10 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     const enCD = codigosCD.has(codigo), estNorm = segNorm(get("estado", r)), esCat = estNorm === "100% girado" && (segNorm(nombre).includes("catastrofe") || (col.clasif != null && segNorm(get("clasif", r)).includes("catastrofe")));
     // Excepción 3: los «100% Girado» aprobados en 2026 (columna Fecha Aprobación) entran también
     const esG26 = estNorm === "100% girado" && col.faprob != null && /(^|\/|-)2026(\D|$)/.test(get("faprob", r).slice(-10)) ;
+    // Regla 11-12-2026: «100% Girado» (cód. 23, recursos ya transferidos en su totalidad) entra siempre, de cualquier año; no significa proyecto terminado
+    const esGir = incluirGirado && estNorm === "100% girado";
     const soloRes = enCD && col.estado != null && !(SEG_ESTADOS_ALCANCE.includes(estNorm) || estNorm === "100% girado"); // Chile Despega aún sin aprobar: entra solo para el resumen de gabinete
-    if (col.estado != null && !(SEG_ESTADOS_ALCANCE.includes(estNorm) || enCD || esCat || esG26)) { st.fueraAlcance++; continue; }
+    if (col.estado != null && !(SEG_ESTADOS_ALCANCE.includes(estNorm) || enCD || esCat || esG26 || esGir)) { st.fueraAlcance++; continue; }
     const rid = segRegionId(get("region", r));
     const rech = (motivo) => rechazos.push({ fila, codigo, nombre, motivo });
     if (!rid) { rech("región no reconocida"); continue; }
@@ -1838,6 +1840,7 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     if (enCD) { st.cdNuevos++; if (estNorm === "100% girado") st.cdGirado++; if (soloRes) st.cdSoloRes++; }
     if (esCat && !enCD) st.catGirado++;
     else if (esG26 && !enCD) st.g26++;
+    else if (esGir && !enCD) st.girOtros++;
     const monto = parseInt(get("monto", r).replace(/[^\d]/g, ""), 10);
     const anio = parseInt(get("anio", r), 10);
     recs.push({ codigo, region_id: rid, comuna, programa, nombre, monto_subdere: Number.isFinite(monto) ? monto : null, anio_creacion: Number.isFinite(anio) ? anio : null, estado_subdere: col.estado != null ? get("estado", r) : null, chile_despega: enCD, solo_resumen: false, plan_listado: col.plan != null ? (get("plan", r) || null) : null, fecha_aprobacion: col.faprob != null ? segFechaISO(get("faprob", r)) : null, origen: "excel", creado_por: autor });
@@ -2399,13 +2402,14 @@ function HojaCarga({ ctx }) {
     const [cdTxt, setCdTxt] = useState("");
     const [soloAct, setSoloAct] = useState(!!esGab); // gabinete: por defecto solo actualiza lo que ya está en el panel
     const [cdAgregar, setCdAgregar] = useState(false);
+    const [incGir, setIncGir] = useState(true); // incluir los «100% Girado» de cualquier año
     async function leer(file) {
       if (!file) return;
       setFase("leyendo"); setErr("");
       try {
         const matriz = await segLeerMatriz(file);
         const codigosCD = new Set(esGab ? cdTxt.split(/[\n\r\t;]+/).map(x => x.trim()).filter(Boolean) : []);
-        const r = segAnalizar(matriz, { regionPermitida: esGab ? null : as, codigosExistentes: new Set(datos.pr.map(p => p.codigo).filter(Boolean)), codigosRetirados: new Set(datos.pr.filter(p => !p.activo && p.codigo).map(p => p.codigo)), codigosSoloRes: new Set(datos.pr.filter(p => p.solo_resumen && p.codigo).map(p => p.codigo)), autor, codigosCD });
+        const r = segAnalizar(matriz, { regionPermitida: esGab ? null : as, codigosExistentes: new Set(datos.pr.map(p => p.codigo).filter(Boolean)), codigosRetirados: new Set(datos.pr.filter(p => !p.activo && p.codigo).map(p => p.codigo)), codigosSoloRes: new Set(datos.pr.filter(p => p.solo_resumen && p.codigo).map(p => p.codigo)), autor, codigosCD, incluirGirado: incGir });
         if (r.error) { setErr(r.error); setFase("elegir"); return; }
         const idRet = new Map(datos.pr.filter(p => !p.activo && p.codigo).map(p => [p.codigo, p.id]));
         r.reintegrar = r.stats.reintegrar.map(c => idRet.get(c)).filter(Boolean);
@@ -2457,6 +2461,7 @@ function HojaCarga({ ctx }) {
           {esGab && <div className="fld"><label htmlFor="seg-cdl">Lista Chile Despega (opcional)</label>
             <textarea id="seg-cdl" style={{ minHeight: 90 }} value={cdTxt} onChange={e => setCdTxt(e.target.value)} placeholder="Pega aquí los códigos Chile Despega, uno por línea" />
             <p className="meta">Los proyectos de esta lista entran aunque estén en «100% Girado» o aún sin aprobar (estos últimos entran igual con seguimiento detallado: las URS los ven y los actualizan), quedan marcados como Chile Despega y los que ya estaban cargados también se marcan. Pega la lista ANTES de elegir el archivo.</p></div>}
+          <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "8px 0" }}><input type="checkbox" checked={incGir} onChange={e => setIncGir(e.target.checked)} /> Incluir los proyectos «100% Girado» de cualquier año (recursos ya transferidos; no significa que la obra esté terminada)</label>
           <div className="fld"><label htmlFor="seg-file">Archivo</label><input type="file" id="seg-file" accept=".xls,.xlsx,.csv,.txt" onChange={e => leer(e.target.files[0])} /></div>
         </>}
         {fase === "leyendo" && <p>Leyendo el archivo… puede tardar unos segundos.</p>}
@@ -2477,8 +2482,9 @@ function HojaCarga({ ctx }) {
           </div>
           {res.nCD > 0 && <p className="meta"><b>Chile Despega:</b> la lista trae {res.nCD} códigos. Entran {st.cdNuevos} nuevos (de ellos {st.cdGirado} en «100% Girado» y {st.cdSoloRes} aún sin aprobar en SUBDERE, que entran igual con seguimiento detallado) y se marcan {res.marcar.length} que ya estaban cargados.</p>}
           {st.catGirado > 0 && <p className="meta"><b>Catástrofe:</b> entran {st.catGirado} proyectos nuevos de catástrofe que están en «100% Girado» (se incluyen aunque ese estado normalmente queda fuera).</p>}
+          {st.girOtros > 0 && <p className="meta"><b>Otros 100% Girado (cualquier año):</b> entran {st.girOtros} proyectos nuevos. Si es más de lo que esperabas, cancela y vuelve a cargar con la casilla «Incluir los 100% Girado» desmarcada.</p>}
           {st.g26 > 0 && <p className="meta"><b>100% Girado aprobados en 2026:</b> entran {st.g26} proyectos nuevos (se incluyen aunque ese estado normalmente queda fuera).</p>}
-          <p className="meta">Filas leídas: {st.leidas}. Fuera de alcance (estado distinto de Aprobado, Con Anticipo Solicitado, Con Giro por Anticipo, En Ejecución o En Proceso de Cierre): {st.fueraAlcance}.{!esGab && ` De otra región (se ignoran): ${st.otraRegion}.`}{st.sinEstado && " ATENCIÓN: el archivo no trae columna «Estado», no se pudo filtrar por alcance."}</p>
+          <p className="meta">Filas leídas: {st.leidas}. Fuera de alcance (estado distinto de Aprobado, Con Anticipo Solicitado, Con Giro por Anticipo, En Ejecución, 100% Girado o En Proceso de Cierre): {st.fueraAlcance}.{!esGab && ` De otra región (se ignoran): ${st.otraRegion}.`}{st.sinEstado && " ATENCIÓN: el archivo no trae columna «Estado», no se pudo filtrar por alcance."}</p>
           {res.rechazos.length > 0 && <>
             <p className="meta"><b>Rechazados</b> (no se guardan):</p>
             <div className="tw"><table><thead><tr><th>Fila</th><th>Código</th><th>Motivo</th></tr></thead><tbody>
@@ -2946,6 +2952,7 @@ function SeguimientoInner() {
   const [error, setError] = useState(null);
   const [tick, setTick] = useState(0);
   const [as, setAs] = useState(() => { try { return localStorage.getItem("seg-as") || ""; } catch (e) { return ""; } });
+  const [pv, setPv] = useState(() => { try { return localStorage.getItem("seg-pv") || ""; } catch (e) { return ""; } }); // Presidencia: segunda selección ("preavs" | "otros")
   const [drill, setDrill] = useState(null);
   const [flt, setFlt] = useState("all");
   const [q, setQ] = useState("");
@@ -3017,8 +3024,8 @@ function SeguimientoInner() {
       const est = !cur ? "sin" : (segDias(cur.fecha) > SEG_DIAS_DESACTUALIZADO ? "vie" : "ok");
       const retiro = p.activo === false ? hist.filter(a => a.tipo === "retiro" && !a.anulada).pop() || null : null;
       return { p, hist, cur, est, retiro, activo: p.activo !== false, lic, con, ep, det: segResumenDetalle(p, lic, con, ep) };
-    });
-  }, [datos]);
+    }).filter(x => as !== "pres" || !pv || (pv === "preavs") === (segGrupoProg(x.p) === "PREAVS")); // Presidencia: PREAVS u OTROS (todo lo que no es PREAVS)
+  }, [datos, as, pv]);
   // Los proyectos «solo resumen» (Chile Despega aún sin aprobar) no existen para las URS: solo suman en el resumen de gabinete
   const items = useMemo(() => itemsAll.filter(x => !x.p.solo_resumen || x.p.chile_despega), [itemsAll]); // las URS ven y actualizan TODOS los Chile Despega, aunque aún no estén aprobados
   const itemsSR = useMemo(() => itemsAll.filter(x => x.p.solo_resumen && x.activo && !x.p.chile_despega), [itemsAll]);
@@ -3034,8 +3041,9 @@ function SeguimientoInner() {
   const asValido = esGab || SEG_ORDEN.includes(as);
   const region = esGab ? drill : as;
 
-  const elegir = (a) => { try { localStorage.setItem("seg-as", a); } catch (e) { /* sin almacenamiento */ } setAs(a); setDrill(null); setLim(25); setFlt("all"); setQ(""); setCom(""); setEtp(""); setPrg(""); window.scrollTo(0, 0); };
-  const cambiar = () => { try { localStorage.removeItem("seg-as"); } catch (e) { /* ignorar */ } setAs(""); setDrill(null); setHoja(null); };
+  const elegir = (a) => { try { localStorage.setItem("seg-as", a); } catch (e) { /* sin almacenamiento */ } setAs(a); setPv(""); try { localStorage.removeItem("seg-pv"); } catch (e) { /* ignorar */ } setDrill(null); setLim(25); setFlt("all"); setQ(""); setCom(""); setEtp(""); setPrg(""); window.scrollTo(0, 0); };
+  const elegirPv = (v) => { try { if (v) localStorage.setItem("seg-pv", v); else localStorage.removeItem("seg-pv"); } catch (e) { /* sin almacenamiento */ } setPv(v); setDrill(null); setHoja(null); window.scrollTo(0, 0); };
+  const cambiar = () => { try { localStorage.removeItem("seg-as"); localStorage.removeItem("seg-pv"); } catch (e) { /* ignorar */ } setAs(""); setPv(""); setDrill(null); setHoja(null); };
   const mostrarToast = (msg, undo) => { setToast({ msg, undo }); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 8000); };
   const recargar = () => setTick(t => t + 1);
   const addAn = (row) => setDatos(d => ({ ...d, an: [...d.an, row] }));
@@ -3118,6 +3126,17 @@ function SeguimientoInner() {
     </>
   );
 
+  const PuertaPres = () => (
+    <>
+      <h2>Presidencia · ¿qué quieres ver?</h2>
+      <p className="meta">Puedes cambiar de vista cuando quieras con el botón «Cambiar vista».</p>
+      <div className="gate">
+        <button type="button" className="btn who-opt main" onClick={() => elegirPv("preavs")}>PREAVS<br /><small className="meta" style={{ color: "inherit" }}>Solo proyectos del programa PREAVS</small></button>
+        <button type="button" className="btn who-opt main" onClick={() => elegirPv("otros")}>OTROS<br /><small className="meta" style={{ color: "inherit" }}>Todos los demás proyectos (sin PREAVS)</small></button>
+      </div>
+    </>
+  );
+
   const Resumen = () => {
     const por = {};
     SEG_ORDEN.forEach(id => { por[id] = { t: 0, sin: 0, vie: 0, ok: 0, et: {} }; });
@@ -3161,7 +3180,7 @@ function SeguimientoInner() {
     const nSR = activos.filter(x => x.p.chile_despega && x.p.solo_resumen).length;
     // Semáforo Chile Despega: se recalcula en vivo con lo que hay en el panel (todos los Chile Despega, incluidos los «por aprobar»)
     const tandaDe = (p) => { const r = segNorm(p.ronda_asignacion || ""); return r.includes("1era") ? "1" : r.includes("2da") ? "2" : "0"; };
-    const baseS0 = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)].filter(x => semPreavs || segGrupoProg(x.p) !== "PREAVS") : [];
+    const baseS0 = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)].filter(x => semPreavs || (as === "pres" && !!pv) || segGrupoProg(x.p) !== "PREAVS") : [];
     const nPreavsSem = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)].filter(x => segGrupoProg(x.p) === "PREAVS").length : 0;
     const nTanda = { "1": 0, "2": 0, "0": 0 }; baseS0.forEach(x => { nTanda[tandaDe(x.p)]++; });
     const baseS = semTanda === "todas" ? baseS0 : baseS0.filter(x => tandaDe(x.p) === semTanda);
@@ -3321,10 +3340,10 @@ function SeguimientoInner() {
         })()}
         </section>
         {esGab && verSem && <section id="seg-semaforo" className="gsec gsec-sem" aria-labelledby="gs-sem">
-          <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>Semáforo Chile Despega · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}{semPreavs ? "" : " · solo PMU y PMB"}</h2>
+          <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>Semáforo Chile Despega · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}{semPreavs || (as === "pres" && pv) ? "" : " · solo PMU y PMB"}</h2>
           <div className="chips" role="group" aria-label="Tanda" style={{ marginBottom: 8 }}>
             {[["todas", "Ambas tandas"], ["1", "1ª tanda"], ["2", "2ª tanda"]].map(([k, l]) => <button key={k} type="button" className="chip" aria-pressed={semTanda === k} onClick={() => setSemTanda(k)}>{l}</button>)}
-            <button type="button" className="chip" aria-pressed={semPreavs} style={{ marginLeft: 12 }} title={semPreavs ? "Incluidos: PMU + PMB + PREAVS. Toca para ver solo PMU y PMB" : "Excluidos: solo PMU y PMB. Toca para incluir los PREAVS"} onClick={() => setSemPreavs(v => !v)}>{semPreavs ? "✔ Incluye PREAVS" : "Sin PREAVS (solo PMU y PMB)"}{nPreavsSem > 0 ? ` · ${nPreavsSem}` : ""}</button>
+            {!(as === "pres" && pv) && <button type="button" className="chip" aria-pressed={semPreavs} style={{ marginLeft: 12 }} title={semPreavs ? "Incluidos: PMU + PMB + PREAVS. Toca para ver solo PMU y PMB" : "Excluidos: solo PMU y PMB. Toca para incluir los PREAVS"} onClick={() => setSemPreavs(v => !v)}>{semPreavs ? "✔ Incluye PREAVS" : "Sin PREAVS (solo PMU y PMB)"}{nPreavsSem > 0 ? ` · ${nPreavsSem}` : ""}</button>}
           </div>
           {semTanda === "todas" && nTanda["0"] > 0 && <p className="meta">{nTanda["0"]} proyecto{nTanda["0"] === 1 ? "" : "s"} Chile Despega sin tanda identificada (solo se cuentan en «Ambas tandas»).</p>}
           <p className="meta">Se calcula en vivo con lo que registran las URS (hoy {new Date().toLocaleDateString("es-CL")}, {new Date().toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}). Cada celda muestra el N° de proyectos y, abajo, el monto y el % del monto total. Haz clic en un encabezado para ordenar (por defecto, obras iniciadas). Doble clic en «Licitado» abre el registro de licitación.</p>
@@ -3633,11 +3652,12 @@ function SeguimientoInner() {
           <div className="who">
             <span>Estás como: <b>{quien(as)}</b></span>
             <button type="button" className="btn sm" onClick={cambiar}>Cambiar</button>
+            {as === "pres" && pv && <><span>Vista: <b>{pv === "preavs" ? "PREAVS" : "OTROS (sin PREAVS)"}</b></span><button type="button" className="btn sm" onClick={() => elegirPv("")}>Cambiar vista</button></>}
             {esGab && <button type="button" className="btn sm" onClick={() => { window.location.hash = ""; }}>← Volver al panel de gestión</button>}
           </div>
         )}
         {error && <p className="meta" style={{ color: "var(--alert)", fontWeight: 700 }}>No se pudo actualizar: {error}</p>}
-        {!asValido ? Puerta() : (esGab && !drill ? Resumen() : Lista())}
+        {!asValido ? Puerta() : (as === "pres" && !pv ? PuertaPres() : (esGab && !drill ? Resumen() : Lista()))}
         <p className="foot">Fuente de los proyectos: listado de SUBDERE en línea. Las etapas las anotan los jefes URS y el gabinete; no reemplazan a SUBDERE en línea. «Desactualizado» = más de {SEG_DIAS_DESACTUALIZADO} días sin anotar avance.</p>
       </div>
       {hoja && hoja.tipo === "actualizar" && hojaItem && <HojaActualizar ctx={ctx} it={hojaItem} foco={hoja.foco} />}

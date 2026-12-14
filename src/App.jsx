@@ -1727,7 +1727,7 @@ const SEG_PROGRAMAS_MANUAL = ["PMU", "PMU Catastrofe", "PMU Tradicional (IRAL)",
 const SEG_LINEA = { "Tradicional": "PMU IRAL", "PMB Tradicional": "PMB IRAL", "Fondo Recuperación de Ciudades": "FRC" };
 const SEG_ESTADOS_ALCANCE = ["aprobado", "con anticipo solicitado", "con giro por anticipo", "en ejecucion", "en proceso de cierre"];
 const SEG_DIAS_DESACTUALIZADO = 10; // plazo definido por Fran (01-12-2026; antes 30 días)
-const SEG_ESTADO_LABEL = { sin: "Sin actualizar", vie: "Desactualizado", ok: "Actualizado" };
+const SEG_ESTADO_LABEL = { sin: "Sin información", vie: "Desactualizado", ok: "Actualizado" };
 
 const segHoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const segDias = (iso) => Math.max(0, Math.round((new Date(segHoy()) - new Date(iso)) / 864e5));
@@ -1963,6 +1963,7 @@ const SEG_CSS = `.seg{--bg: #FFFFFF; --panel: #EDF0F5; --card: #FFFFFF; --ink: #
 .seg .toast button{background: none; border: 0; color: var(--accent); text-decoration: underline; font-weight: 700; cursor: pointer; min-height: 40px;}
 .seg .foot{margin-top: 28px; color: var(--muted); font-size: 12px; max-width: 90ch;}
 @media (max-width: 600px){.seg .kpis{grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;} .seg .kpi{padding: 8px 10px;} .seg .kpi b{font-size: 24px;} .seg .kpi span{font-size: 12px;} .seg h1{font-size: 21px;} .seg .bar{grid-template-columns: 1fr 52px;} .seg .bar .track{grid-column: 1 / -1; grid-row: 2;}}
+.seg .lapiz{margin-left: 10px; padding: 0 9px; min-height: 28px; font-size: 16px; line-height: 1; vertical-align: middle;}
 .seg .gate{display: grid; gap: 8px; grid-template-columns: 1fr; max-width: 520px; margin-top: 12px;} .seg .gate .who-opt{width: 100%; min-height: 52px;}
 .seg .who[hidden], .seg .note[hidden]{display: none;}
 .seg .who-opt{text-align: left; font-size: 17px; min-height: 56px;}
@@ -2350,6 +2351,58 @@ function HojaHistorial({ ctx, it }) {
       {it.hist.filter(a => !a.anulada).length === 0 ? <p className="meta">Sin anotaciones.</p> :
         <ul className="hist">{it.hist.filter(a => !a.anulada).slice().reverse().map(a => <li key={a.id}>{textoHist(a)}</li>)}</ul>}
       <div className="actions"><button type="button" className="btn main" onClick={() => setHoja(null)}>Cerrar</button></div>
+    </Hoja>
+  );
+}
+
+function HojaEditar({ ctx, id }) {
+  const { datos, autor, fetcher, recargar, setHoja, mostrarToast } = ctx;
+  const p = datos.pr.find(x => x.id === id);
+  const [comuna, setComuna] = useState(p ? p.comuna || "" : "");
+  const [programa, setPrograma] = useState(p ? p.programa || "" : "");
+  const [nombre, setNombre] = useState(p ? p.nombre || "" : "");
+  const [monto, setMonto] = useState(p && p.monto_subdere != null ? String(p.monto_subdere) : "");
+  const [codigo, setCodigo] = useState(p ? p.codigo || "" : "");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!p) return null;
+  const comunasReg = [...new Set(datos.pr.filter(x => x.region_id === p.region_id).map(x => x.comuna))].sort((a, b) => a.localeCompare(b, "es"));
+  const programas = [...new Set([...SEG_PROGRAMAS_MANUAL, ...datos.pr.map(x => x.programa).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "es"));
+  async function guardar() {
+    if (!comuna.trim() || !programa || !nombre.trim()) { setErr("Faltan datos: comuna, programa y nombre son obligatorios."); return; }
+    const cod = codigo.trim();
+    if (cod && cod !== (p.codigo || "")) {
+      const ex = datos.pr.find(x => x.codigo === cod && x.id !== p.id);
+      if (ex) { setErr(ex.activo ? "Ese código ya lo tiene otro proyecto del panel." : "Ese código ya lo tiene un proyecto retirado del seguimiento."); return; }
+    }
+    const m = monto.trim() ? parseInt(monto.replace(/[^\d]/g, ""), 10) : null;
+    const patch = {};
+    if (segTitulo(comuna) !== p.comuna) patch.comuna = segTitulo(comuna);
+    if (programa !== p.programa) patch.programa = programa;
+    if (nombre.trim() !== p.nombre) patch.nombre = nombre.trim();
+    const mNuevo = Number.isFinite(m) ? m : null;
+    if (mNuevo !== (p.monto_subdere == null ? null : Number(p.monto_subdere))) patch.monto_subdere = mNuevo;
+    if ((cod || null) !== (p.codigo || null)) patch.codigo = cod || null;
+    if (!Object.keys(patch).length) { setHoja(null); return; }
+    setBusy(true); setErr("");
+    try { await fetcher.updateRow("seg_proyectos", p.id, patch); recargar(); setHoja(null); mostrarToast("Proyecto actualizado."); }
+    catch (e) { setErr(segMsgError(e)); setBusy(false); }
+  }
+  return (
+    <Hoja titulo="Editar proyecto" onClose={() => setHoja(null)}>
+      <h2>Editar los datos del proyecto</h2>
+      <p className="meta">Esto corrige los datos del proyecto (no su estado de avance; para eso usa «Actualizar Estado del Proyecto»). Región: {ctx.labelReg(p.region_id)}.</p>
+      <div className="fld"><label htmlFor="seg-e-nom">Nombre del proyecto</label><textarea id="seg-e-nom" value={nombre} onChange={e => setNombre(e.target.value)} /></div>
+      <div className="fld"><label htmlFor="seg-e-com">Comuna</label>
+        <input type="text" id="seg-e-com" list="seg-e-comunas" value={comuna} onChange={e => setComuna(e.target.value)} autoComplete="off" />
+        <datalist id="seg-e-comunas">{comunasReg.map(c => <option key={c} value={c} />)}</datalist></div>
+      <div className="fld"><label htmlFor="seg-e-prog">Programa</label>
+        <select id="seg-e-prog" value={programa} onChange={e => setPrograma(e.target.value)}>{programas.map(x => <option key={x} value={x}>{x}</option>)}</select></div>
+      <div className="fld"><label htmlFor="seg-e-mon">Monto SUBDERE en pesos</label><input type="text" inputMode="numeric" id="seg-e-mon" value={monto} onChange={e => setMonto(e.target.value)} /></div>
+      <div className="fld"><label htmlFor="seg-e-cod">Código del proyecto</label><input type="text" id="seg-e-cod" value={codigo} onChange={e => setCodigo(e.target.value)} autoComplete="off" placeholder="Si aún no lo tiene, déjalo vacío" />
+        <p className="meta">Cuidado: el código es lo que usa el panel para reconocer el proyecto al cargar un Excel. Si lo cambias, el próximo Excel con el código antiguo lo agregaría como un proyecto nuevo.</p></div>
+      {err && <p className="meta" style={{ color: "var(--alert)", fontWeight: 700 }}>{err}</p>}
+      <div className="actions"><button type="button" className="btn main" disabled={busy} onClick={guardar}>{busy ? "Guardando…" : "Guardar cambios"}</button><button type="button" className="btn" onClick={() => setHoja(null)}>Cancelar</button></div>
     </Hoja>
   );
 }
@@ -2874,7 +2927,7 @@ function HojaLics({ ctx, items, titulo }) {
         const ab = abierto === x.p.id; const e = x.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[x.cur.etapa]] : null;
         return (
           <div key={x.p.id} className="dsec">
-            <button type="button" className="dtit" aria-expanded={ab} onClick={() => setAbierto(ab ? null : x.p.id)}>{ab ? "▼" : "▶"} {x.p.comuna} · {x.p.nombre} <span className="tag">{e ? e.n : "Sin actualizar"}</span></button>
+            <button type="button" className="dtit" aria-expanded={ab} onClick={() => setAbierto(ab ? null : x.p.id)}>{ab ? "▼" : "▶"} {x.p.comuna} · {x.p.nombre} <span className="tag">{e ? e.n : "Sin información"}</span></button>
             {ab && <div className="dbody">
               <p className="meta">{x.p.programa}{x.p.codigo ? " · Código " + x.p.codigo : ""} · {segClp(x.p.monto_subdere)}</p>
               {x.cur && <p className="meta">Etapa actual: <b>{e ? e.n : x.cur.etapa}</b> desde {fmtFecha(x.cur.fecha)}{x.cur.autor ? ` (${x.cur.autor})` : ""}{x.cur.nota ? ` · Nota: ${x.cur.nota}` : ""}</p>}
@@ -2905,9 +2958,9 @@ async function segDescargarExcel(items, regionesIds, labelReg, nombreBase) {
     const filas = lista.map(x => [
       x.p.codigo || "", x.p.comuna || "", x.p.nombre || "", x.p.programa || "", SEG_LINEA[x.p.programa] || "",
       x.p.monto_subdere || "", x.p.chile_despega ? "Sí" : "",
-      x.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[x.cur.etapa]].n : "Sin actualizar",
+      x.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[x.cur.etapa]].n : "Sin información",
       x.cur ? fmtFecha(x.cur.fecha) : "", x.cur ? segDias(x.cur.fecha) : "",
-      x.p.solo_resumen ? "Por aprobar" : x.est === "sin" ? "Sin actualizar" : x.est === "vie" ? "Desactualizado" : "Actualizado",
+      x.p.solo_resumen ? "Por aprobar" : x.est === "sin" ? "Sin información" : x.est === "vie" ? "Desactualizado" : "Actualizado",
       (x.det || []).join(" | "), x.cur && x.cur.nota ? x.cur.nota : "", x.cur && x.cur.autor ? x.cur.autor : "",
       x.p.ronda_asignacion || "", x.p.solo_resumen ? "Sí (aún por aprobar en SUBDERE)" : "Sí",
       "", "", "", "",
@@ -3211,7 +3264,7 @@ function SeguimientoInner() {
     const conT = tablaItems.filter(x => segGrupoTransf(x.p) === "con");
     const transfTotal = conT.reduce((a, x) => a + (Number(x.p.transf_ano_actual) || 0), 0);
     const regsOrd = SEG_ORDEN.filter(id => porT[id].t > 0).sort((a, b) => porT[b].m - porT[a].m);
-    const etapasRes = [...(TT.pa ? [`Por aprobar ${TT.pa} (${mm(TT.mPa)})`] : []), ...(TT.sin ? [`Sin actualizar ${TT.sin} (${mm(TT.mSin)})`] : []), ...SEG_ETAPAS.filter(e => totEtN(e.id) > 0).map(e => `${e.n} ${totEtN(e.id)} (${mm(totEtM(e.id))})`)];
+    const etapasRes = [...(TT.pa ? [`Por aprobar ${TT.pa} (${mm(TT.mPa)})`] : []), ...(TT.sin ? [`Sin información ${TT.sin} (${mm(TT.mSin)})`] : []), ...SEG_ETAPAS.filter(e => totEtN(e.id) > 0).map(e => `${e.n} ${totEtN(e.id)} (${mm(totEtM(e.id))})`)];
     const hayFiltro = fAprob !== "todas" || fTransf !== "todas" || !!fProg || !!fRonda;
     const CD_ETQ = { todos: "todos (asignados y por asignar)", asignados: "ya asignados", transferidos: "ya transferidos" };
     const descFiltro = [fAprob === "post" ? "aprobados desde el 11-03-2026" : fAprob === "pre" ? "aprobados antes del 11-03-2026" : fAprob === "nd" ? "sin fecha de aprobación ni ronda" : null, fTransf === "con" ? "transferidos este año" : fTransf === "sin" ? "no transferidos este año" : null, fProg ? "programa " + fProg : null, fRonda ? "ronda: " + segRondaNombre(fRonda) : null].filter(Boolean).join(" · ");
@@ -3310,7 +3363,7 @@ function SeguimientoInner() {
         <section className="gsec gsec-res" aria-labelledby="gs-res">
         <h2 id="gs-res"><span className="gnum" aria-hidden="true">1</span>Resumen general</h2>
         <div className="kpis">
-          {[["todos", T.t, "proyectos en seguimiento"], ["ok", T.ok, `actualizados (en los últimos ${SEG_DIAS_DESACTUALIZADO} días)`], ["vie", T.vie, `desactualizados (más de ${SEG_DIAS_DESACTUALIZADO} días sin anotar)`], ["sin", T.sin, "sin actualizar (nunca anotados)"]].map(([k, n, t]) => (
+          {[["todos", T.t, "proyectos en seguimiento"], ["ok", T.ok, `actualizados (en los últimos ${SEG_DIAS_DESACTUALIZADO} días)`], ["vie", T.vie, `desactualizados (más de ${SEG_DIAS_DESACTUALIZADO} días sin anotar)`], ["sin", T.sin, "sin información (nunca anotados)"]].map(([k, n, t]) => (
             <button key={k} type="button" className="kpi" aria-pressed={listaAct === k} title="Ver la lista de estos proyectos" onClick={() => abrirLista(k)}><b>{n}</b><span>{t}</span><small>{listaAct === k ? "Ocultar lista ▲" : "Ver lista ▼"}</small></button>
           ))}
         </div>
@@ -3326,7 +3379,7 @@ function SeguimientoInner() {
           {retirados.length > 0 && <button type="button" className="btn sm" style={{ fontSize: 12, padding: "3px 10px", minHeight: 30 }} onClick={() => { setDrill("__ret"); setFlt("ret"); }}>Retirados ({retirados.length})</button>}
         </div>}
         {listaAct && (() => {
-          const LA_TIT = { todos: "Todos los proyectos en seguimiento", ok: "Proyectos actualizados", vie: "Proyectos desactualizados", sin: "Proyectos sin actualizar (nunca anotados)" };
+          const LA_TIT = { todos: "Todos los proyectos en seguimiento", ok: "Proyectos actualizados", vie: "Proyectos desactualizados", sin: "Proyectos sin información (nunca anotados)" };
           const base = activos.filter(x => listaAct === "todos" || x.est === listaAct);
           const regs = SEG_ORDEN.map(id => [id, base.filter(x => x.p.region_id === id).length]).filter(([, n]) => n > 0);
           const delaReg = base.filter(x => !laReg || x.p.region_id === laReg);
@@ -3366,7 +3419,7 @@ function SeguimientoInner() {
                           {x.p.chile_despega && <> <span className="tag">Chile Despega</span></>}{segRondaEtq(x.p) && <> <span className="tag tag-ronda" title="Ronda de asignación">{segRondaEtq(x.p)}</span></>}</td>
                         <td>{x.p.programa}{SEG_LINEA[x.p.programa] && <> <span className="tag">{SEG_LINEA[x.p.programa]}</span></>}</td>
                         <td>{"$" + (Number(x.p.monto_subdere) || 0).toLocaleString("es-CL")}</td>
-                        <td style={{ textAlign: "left" }}>{x.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[x.cur.etapa]].n : "Sin actualizar"}</td>
+                        <td style={{ textAlign: "left" }}>{x.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[x.cur.etapa]].n : "Sin información"}</td>
                         <td>{x.cur ? <>{fmtFecha(x.cur.fecha)}<small style={{ display: "block" }}>hace {segDias(x.cur.fecha)} día{segDias(x.cur.fecha) === 1 ? "" : "s"}</small></> : "Nunca"}</td>
                         <td><button type="button" className="btn sm" onClick={() => setHoja({ tipo: "historial", id: x.p.id })}>Historial</button></td>
                       </tr>))}
@@ -3489,7 +3542,7 @@ function SeguimientoInner() {
             <div className="kpi"><b>{tablaItems.filter(x => segGrupoTransf(x.p) === "sin").length}</b><span>no transferidos</span></div>
             <div className="kpi"><b>{tablaItems.filter(x => segGrupoTransf(x.p) === "nd").length}</b><span>sin dato de transferencia</span></div>
             {TT.pa > 0 && <div className="kpi"><b>{TT.pa}</b><span>por aprobar (aún sin aprobación)</span></div>}
-            <div className="kpi"><b>{TT.sin}</b><span>sin actualizar</span></div>
+            <div className="kpi"><b>{TT.sin}</b><span>sin información</span></div>
           </div>
           <p className="meta" style={{ fontSize: 12 }}>Viendo: {descTodo}.</p>
           <p className="meta">Aprobación: fecha de aprobación del listado; si falta, ronda de asignación de «Asignaciones 2026». Transferencia: lo transferido este año según el Resumen financiero o la hoja de Asignaciones.</p>
@@ -3502,7 +3555,7 @@ function SeguimientoInner() {
         </div>
         <p className="meta">Toca una región de la tabla para ver aquí el listado de sus proyectos{soloCD ? " Chile Despega" : ""}, por comuna.</p>
         <div className="tw"><table>
-          <thead><tr><th>Región</th><th>Total</th><th>Sin actualizar</th>{cdTodos && esGab && <th>Por aprobar</th>}{SEG_ETAPAS.map(e => <th key={e.id}>{e.n}</th>)}</tr></thead>
+          <thead><tr><th>Región</th><th>Total</th><th>Sin información</th>{cdTodos && esGab && <th>Por aprobar</th>}{SEG_ETAPAS.map(e => <th key={e.id}>{e.n}</th>)}</tr></thead>
           <tbody>
             {SEG_ORDEN.filter(id => !simple || porT[id].t > 0).map(id => { const b = porT[id]; return (
               <tr key={id} data-drill="1" aria-selected={cdRegion === id} style={cdRegion === id ? { boxShadow: "inset 0 -2px 0 var(--secondary)", background: "var(--panel)" } : undefined}
@@ -3532,7 +3585,7 @@ function SeguimientoInner() {
                 <h2><span className="gnum gsub" aria-hidden="true">{sNum.et}.1</span>Situación por comuna · Región de {labelReg(cdRegion)}</h2>
                 <p className="meta">Toca una comuna para ver solo sus proyectos. {verMonto ? "Montos en millones de $." : "Cantidad de proyectos."}</p>
                 <div className="tw"><table id="seg-tabla-comunas">
-                  <thead><tr><th>Comuna</th><th>Total</th><th>Sin actualizar</th>{cdTodos && esGab && <th>Por aprobar</th>}{SEG_ETAPAS.map(e => <th key={e.id}>{e.n}</th>)}</tr></thead>
+                  <thead><tr><th>Comuna</th><th>Total</th><th>Sin información</th>{cdTodos && esGab && <th>Por aprobar</th>}{SEG_ETAPAS.map(e => <th key={e.id}>{e.n}</th>)}</tr></thead>
                   <tbody>
                     {comRows.map(c => { const b = cr[c]; return (
                       <tr key={c} data-drill="1" aria-selected={fCom === cdRegion + "|" + c} onClick={() => setFCom(fCom === cdRegion + "|" + c ? "" : cdRegion + "|" + c)}>
@@ -3559,7 +3612,7 @@ function SeguimientoInner() {
                             <td>{x.p.codigo || "—"}</td>
                             <td style={{ textAlign: "left" }}>{x.p.solo_resumen ? `Por aprobar (${x.p.estado_subdere || "sin estado"})` : (
                               <button type="button" aria-expanded={!!notaAb[x.p.id]} title="Ver las notas y observaciones de las URS" onClick={() => setNotaAb(o => ({ ...o, [x.p.id]: !o[x.p.id] }))}>
-                                {notaAb[x.p.id] ? "▼" : "▶"} {x.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[x.cur.etapa]].n : "Sin actualizar"}{(x.hist || []).some(a => !a.anulada && a.nota) ? " · con notas" : ""}
+                                {notaAb[x.p.id] ? "▼" : "▶"} {x.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[x.cur.etapa]].n : "Sin información"}{(x.hist || []).some(a => !a.anulada && a.nota) ? " · con notas" : ""}
                               </button>)}</td>
                           </tr>
                           {notaAb[x.p.id] && !x.p.solo_resumen && <tr className="tcom-notas"><td colSpan={6} style={{ textAlign: "left", whiteSpace: "normal", background: "var(--panel)" }}>
@@ -3601,9 +3654,9 @@ function SeguimientoInner() {
     );
     return (
       <article key={p.id} className={"card " + est}>
-        <h3>{p.nombre}</h3>
+        <h3>{p.nombre}<button type="button" className="btn sm lapiz" title="Editar los datos del proyecto" aria-label={"Editar los datos de " + p.nombre} onClick={() => setHoja({ tipo: "editar", id: p.id })}>✎</button></h3>
         <div className="meta">{p.comuna} · {p.programa}{SEG_LINEA[p.programa] && <> <span className="tag">{SEG_LINEA[p.programa]}</span></>} · {segClp(p.monto_subdere)} · {p.codigo ? "Código " + p.codigo : <span className="pill sin">Sin código, completar por URS</span>}</div>
-        <div className="row"><span className="meta">Estado:</span><span className={"pill " + est}>{cur ? SEG_ETAPAS[SEG_ETAPA_IDX[cur.etapa]].n : "Sin actualizar"}</span>{p.chile_despega && <span className="tag">Chile Despega</span>}{segRondaEtq(p) && <span className="tag tag-ronda" title="Ronda de asignación">{segRondaEtq(p)}</span>}</div>
+        <div className="row"><span className="meta">Estado:</span><span className={"pill " + est}>{cur ? SEG_ETAPAS[SEG_ETAPA_IDX[cur.etapa]].n : "Sin información"}</span>{p.chile_despega && <span className="tag">Chile Despega</span>}{segRondaEtq(p) && <span className="tag tag-ronda" title="Ronda de asignación">{segRondaEtq(p)}</span>}</div>
         {it.det.length > 0 && <div className="resumen-det">{it.det.map((t, k) => <div key={k} className="meta">{t}</div>)}</div>}
         {cur && <div className="meta">Última anotación: {fmtFecha(cur.fecha)} (hace {segDias(cur.fecha)} días){cur.autor ? ` · por ${cur.autor}` : ""}{cur.nota ? `. Nota: ${cur.nota}` : ""}</div>}
         <div className="actions">
@@ -3628,7 +3681,7 @@ function SeguimientoInner() {
     const filtrados = base.filter(x => (!com || x.p.comuna === com) && (!cdReg || x.p.chile_despega) && (!rdReg || x.p.ronda_asignacion === rdReg) && segCumpleProg(x.p, prg) && (!etp || (x.cur && x.cur.etapa === etp)) &&
       (flt === "all" || flt === "ret" || (flt === "nocode" ? !x.p.codigo : x.est === flt)) &&
       (!ql || `${x.p.nombre} ${x.p.comuna} ${x.p.codigo || ""}`.toLowerCase().includes(ql)));
-    const chips = [["all", "Todos"], ["ok", "Actualizados"], ["vie", "Desactualizados"], ["sin", "Sin actualizar"], ["ret", `Retirados (${todas.filter(x => !x.activo).length})`], ["nocode", "Sin código"]];
+    const chips = [["all", "Todos"], ["ok", "Actualizados"], ["vie", "Desactualizados"], ["sin", "Sin información"], ["ret", `Retirados (${todas.filter(x => !x.activo).length})`], ["nocode", "Sin código"]];
     const titulo = region === "__ret" ? "Proyectos retirados del seguimiento" : `Región de ${labelReg(region)}`;
     return (
       <>
@@ -3636,7 +3689,7 @@ function SeguimientoInner() {
         <h2>{titulo}</h2>
         {region !== "__ret" && <div className="kpis">
           <div className="kpi"><b>{act.length}</b><span>proyectos en seguimiento</span></div>
-          <div className="kpi"><b>{cnt.sin}</b><span>sin actualizar</span></div>
+          <div className="kpi"><b>{cnt.sin}</b><span>sin información</span></div>
           <div className="kpi"><b>{cnt.vie}</b><span>desactualizados (más de {SEG_DIAS_DESACTUALIZADO} días)</span></div>
           <div className="kpi"><b>{cnt.ok}</b><span>actualizados</span></div>
         </div>}
@@ -3705,6 +3758,7 @@ function SeguimientoInner() {
       {hoja && hoja.tipo === "eliminar" && hojaItem && <HojaEliminar ctx={ctx} it={hojaItem} />}
       {hoja && hoja.tipo === "historial" && hojaItem && <HojaHistorial ctx={ctx} it={hojaItem} />}
       {hoja && hoja.tipo === "agregar" && <HojaAgregar ctx={ctx} regionInicial={hoja.region} />}
+      {hoja && hoja.tipo === "editar" && <HojaEditar ctx={ctx} id={hoja.id} />}
       {hoja && hoja.tipo === "carga" && <HojaCarga ctx={ctx} />}
       {hoja && hoja.tipo === "detalle" && hojaItem && <HojaDetalle ctx={ctx} it={hojaItem} />}
       {hoja && hoja.tipo === "cd" && <HojaCD ctx={ctx} />}

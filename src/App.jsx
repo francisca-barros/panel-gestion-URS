@@ -1957,7 +1957,7 @@ const SEG_CSS = `.seg{--bg: #FFFFFF; --panel: #EDF0F5; --card: #FFFFFF; --ink: #
 .seg .toast[hidden]{display: none;}
 .seg .toast button{background: none; border: 0; color: var(--accent); text-decoration: underline; font-weight: 700; cursor: pointer; min-height: 40px;}
 .seg .foot{margin-top: 28px; color: var(--muted); font-size: 12px; max-width: 90ch;}
-@media (max-width: 600px){.seg h1{font-size: 21px;} .seg .bar{grid-template-columns: 1fr 52px;} .seg .bar .track{grid-column: 1 / -1; grid-row: 2;}}
+@media (max-width: 600px){.seg .kpis{grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;} .seg .kpi{padding: 8px 10px;} .seg .kpi b{font-size: 24px;} .seg .kpi span{font-size: 12px;} .seg h1{font-size: 21px;} .seg .bar{grid-template-columns: 1fr 52px;} .seg .bar .track{grid-column: 1 / -1; grid-row: 2;}}
 .seg .gate{display: grid; gap: 8px; grid-template-columns: 1fr; max-width: 520px; margin-top: 12px;} .seg .gate .who-opt{width: 100%; min-height: 52px;}
 .seg .who[hidden], .seg .note[hidden]{display: none;}
 .seg .who-opt{text-align: left; font-size: 17px; min-height: 56px;}
@@ -3039,6 +3039,7 @@ function SeguimientoInner() {
 
   const esGab = as === "gab" || as === "pres"; // «Presidencia» tiene hoy los mismos permisos que Gabinete
   const asValido = esGab || SEG_ORDEN.includes(as);
+  const simple = as === "pres" && pv === "preavs"; // vista PREAVS de Presidencia: lo más simple posible (sin filtros ni herramientas de administración)
   const region = esGab ? drill : as;
 
   const elegir = (a) => { try { localStorage.setItem("seg-as", a); } catch (e) { /* sin almacenamiento */ } setAs(a); setPv(""); try { localStorage.removeItem("seg-pv"); } catch (e) { /* ignorar */ } setDrill(null); setLim(25); setFlt("all"); setQ(""); setCom(""); setEtp(""); setPrg(""); window.scrollTo(0, 0); };
@@ -3276,16 +3277,16 @@ function SeguimientoInner() {
           ))}
         </div>
         <div className="actions" style={{ marginBottom: 6 }}>
-          <button type="button" className="btn main" onClick={() => setHoja({ tipo: "carga" })}>＋ Cargar desde Excel</button>
-          <button type="button" className="btn" onClick={() => setHoja({ tipo: "agregar" })}>＋ Agregar a mano</button>
+          {!simple && <button type="button" className="btn main" onClick={() => setHoja({ tipo: "carga" })}>＋ Cargar desde Excel</button>}
+          {!simple && <button type="button" className="btn" onClick={() => setHoja({ tipo: "agregar" })}>＋ Agregar a mano</button>}
           <button type="button" className="btn" title="Descarga un Excel con los proyectos de todas las regiones" onClick={() => descargar(SEG_ORDEN, "proyectos_seguimiento_todas_las_regiones")}>⤓ Descargar Excel</button>
           {esGab && <button type="button" className="btn" aria-pressed={verSem} onClick={() => setVerSem(v => !v)}>{verSem ? "Ocultar semáforo" : "Semáforo Chile Despega"}</button>}
         </div>
-        <div className="actions" style={{ marginBottom: 18, gap: 6 }}>
+        {!simple && <div className="actions" style={{ marginBottom: 18, gap: 6 }}>
           {esGab && <button type="button" className="btn sm" style={{ fontSize: 12, padding: "3px 10px", minHeight: 30 }} onClick={() => setHoja({ tipo: "cd" })}>Marcar proyectos Chile Despega</button>}
           <button type="button" className="btn sm" style={{ fontSize: 12, padding: "3px 10px", minHeight: 30 }} onClick={() => setHoja({ tipo: "limpieza" })}>Limpiar con Resumen financiero</button>
           {retirados.length > 0 && <button type="button" className="btn sm" style={{ fontSize: 12, padding: "3px 10px", minHeight: 30 }} onClick={() => { setDrill("__ret"); setFlt("ret"); }}>Retirados ({retirados.length})</button>}
-        </div>
+        </div>}
         {listaAct && (() => {
           const LA_TIT = { todos: "Todos los proyectos en seguimiento", ok: "Proyectos actualizados", vie: "Proyectos desactualizados", sin: "Proyectos sin actualizar (nunca anotados)" };
           const base = activos.filter(x => listaAct === "todos" || x.est === listaAct);
@@ -3376,7 +3377,7 @@ function SeguimientoInner() {
         <h2 id="gs-av"><span className="gnum" aria-hidden="true">{sNum.av}</span>Avance de actualización por región</h2>
         <p className="meta">Toca una región para ver sus proyectos.</p>
         <div className="bars">
-          {SEG_ORDEN.map(id => { const b = por[id], pc = b.t ? Math.round(100 * b.ok / b.t) : 0; return (
+          {SEG_ORDEN.filter(id => !simple || por[id].t > 0).map(id => { const b = por[id], pc = b.t ? Math.round(100 * b.ok / b.t) : 0; return (
             <div key={id} className="bar" data-drill="1" onClick={() => { setDrill(id); setFlt("all"); setLim(25); setQ(""); setCom(""); setEtp(""); setPrg(""); window.scrollTo(0, 0); }}>
               <button type="button">{labelReg(id)} · {b.ok} de {b.t}</button>
               <div className="track" aria-hidden="true"><div className="fill" style={{ width: pc + "%" }} /></div>
@@ -3386,7 +3387,7 @@ function SeguimientoInner() {
         </section>
         <section className="gsec gsec-et" aria-labelledby="gs-et">
         <h2 id="gs-et"><span className="gnum" aria-hidden="true">{sNum.et}</span>Proyectos por etapa de seguimiento{soloCD ? " · Chile Despega" : ""}</h2>
-        <div className="chips" role="group" aria-label="Proyectos por etapa" style={{ alignItems: "center" }}>
+        {!simple && <div className="chips" role="group" aria-label="Proyectos por etapa" style={{ alignItems: "center" }}>
           <button type="button" className="chip" aria-pressed={!soloCD} onClick={() => { setCdModo(null); setCdMenu(false); setCdRegion(null); }}>Todos los proyectos</button>
           <span style={{ position: "relative" }}>
             <button type="button" className="chip" aria-pressed={soloCD} aria-haspopup="menu" aria-expanded={cdMenu} onClick={() => setCdMenu(m => !m)}>{cdModo ? "Chile Despega: " + { todos: "todos", asignados: "ya asignados", transferidos: "ya transferidos" }[cdModo] : "Chile Despega"} ▾</button>
@@ -3396,34 +3397,34 @@ function SeguimientoInner() {
               ))}
             </div>}
           </span>
-        </div>
+        </div>}
         {esGab && <>
-          <div className="chips" role="group" aria-label="Filtrar por aprobación" style={{ alignItems: "center" }}>
+          {!simple && <div className="chips" role="group" aria-label="Filtrar por aprobación" style={{ alignItems: "center" }}>
             <b>Aprobación:</b>
             <button type="button" className="chip" aria-pressed={fAprob === "todas"} onClick={() => { setFAprob("todas"); setCdRegion(null); }}>Todas</button>
             <button type="button" className="chip" aria-pressed={fAprob === "post"} onClick={() => { setFAprob("post"); setCdRegion(null); }}>Desde el 11-03-2026</button>
             <button type="button" className="chip" aria-pressed={fAprob === "pre"} onClick={() => { setFAprob("pre"); setCdRegion(null); }}>Antes del 11-03-2026</button>
             <button type="button" className="chip" aria-pressed={fAprob === "nd"} onClick={() => { setFAprob("nd"); setCdRegion(null); }}>Sin fecha ni ronda</button>
-          </div>
-          <div className="chips" role="group" aria-label="Filtrar por transferencia este año" style={{ alignItems: "center" }}>
+          </div>}
+          {!simple && <div className="chips" role="group" aria-label="Filtrar por transferencia este año" style={{ alignItems: "center" }}>
             <b>Transferencia este año:</b>
             <button type="button" className="chip" aria-pressed={fTransf === "todas"} onClick={() => { setFTransf("todas"); setCdRegion(null); }}>Todas</button>
             <button type="button" className="chip" aria-pressed={fTransf === "con"} onClick={() => { setFTransf("con"); setCdRegion(null); }}>Transferidos</button>
             <button type="button" className="chip" aria-pressed={fTransf === "sin"} onClick={() => { setFTransf("sin"); setCdRegion(null); }}>No transferidos</button>
-          </div>
-          <div className="chips" role="group" aria-label="Filtrar por programa" style={{ alignItems: "center" }}>
+          </div>}
+          {!simple && <div className="chips" role="group" aria-label="Filtrar por programa" style={{ alignItems: "center" }}>
             <b>Programa:</b>
             <button type="button" className="chip" aria-pressed={!fProg} onClick={() => { setFProg(""); setCdRegion(null); }}>Todos</button>
             {SEG_GRUPOS_PROG.map(g => <button key={g} type="button" className="chip" aria-pressed={fProg === g} onClick={() => { setFProg(g); setCdRegion(null); }}>{g}</button>)}
-          </div>
-          <div className="chips" role="group" aria-label="Filtrar por ronda de asignación" style={{ alignItems: "center" }}>
+          </div>}
+          {!simple && <div className="chips" role="group" aria-label="Filtrar por ronda de asignación" style={{ alignItems: "center" }}>
             <label htmlFor="seg-fronda" style={{ fontWeight: 700 }}>Ronda de asignación:</label>
             <select id="seg-fronda" value={fRonda} onChange={e => { setFRonda(e.target.value); setCdRegion(null); }}>
               <option value="">Todas las rondas</option>
               {segRondasDe(baseT).map(o => <option key={o.r} value={o.r}>{o.nom} ({o.n})</option>)}
             </select>
-          </div>
-          <div className="chips" role="group" aria-label="Filtrar por comuna">
+          </div>}
+          {!simple && <div className="chips" role="group" aria-label="Filtrar por comuna">
             <label htmlFor="seg-freg" style={{ alignSelf: "center", fontWeight: 700 }}>Región:</label>
             <select id="seg-freg" value={cdRegion || ""} onChange={e => { const v = e.target.value; if (fCom && !fCom.startsWith(v + "|")) setFCom(""); setCdRegion(v || null); if (v) setTimeout(() => { const el = document.getElementById("seg-cd-lista"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120); }}>
               <option value="">Todas las regiones</option>
@@ -3439,7 +3440,7 @@ function SeguimientoInner() {
               ))}
             </select>
             {fCom && <button type="button" className="btn sm" onClick={() => setFCom("")}>Quitar filtro de comuna</button>}
-          </div>
+          </div>}
           <div className="kpis mini" id="seg-res-ejec" aria-live="polite">
             <div className="kpi"><b>{TT.t}</b><span>proyectos</span></div>
             <div className="kpi"><b>{mm(TT.m)}</b><span>monto SUBDERE</span></div>
@@ -3465,7 +3466,7 @@ function SeguimientoInner() {
         <div className="tw"><table>
           <thead><tr><th>Región</th><th>Total</th><th>Sin actualizar</th>{cdTodos && esGab && <th>Por aprobar</th>}{SEG_ETAPAS.map(e => <th key={e.id}>{e.n}</th>)}</tr></thead>
           <tbody>
-            {SEG_ORDEN.map(id => { const b = porT[id]; return (
+            {SEG_ORDEN.filter(id => !simple || porT[id].t > 0).map(id => { const b = porT[id]; return (
               <tr key={id} data-drill="1" aria-selected={cdRegion === id} style={cdRegion === id ? { boxShadow: "inset 0 -2px 0 var(--secondary)", background: "var(--panel)" } : undefined}
                 onClick={() => { if (fCom && !fCom.startsWith(id + "|")) setFCom(""); setCdRegion(cdRegion === id ? null : id); setTimeout(() => { const el = document.getElementById("seg-cd-lista"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80); }}>
                 <td><button type="button">{labelReg(id)}</button></td><td>{vTot(b)}</td><td>{vSin(b)}</td>{cdTodos && esGab && <td>{vPa(b)}</td>}{SEG_ETAPAS.map(e => <td key={e.id} {...(e.id === "licitacion" ? { onDoubleClick: () => abrirLics(idsEnLic(x => x.p.region_id === id), labelReg(id)), title: "Doble clic: ver el registro de licitación" } : {})}>{vEt(b, e.id)}</td>)}
@@ -3653,7 +3654,7 @@ function SeguimientoInner() {
             <span>Estás como: <b>{quien(as)}</b></span>
             <button type="button" className="btn sm" onClick={cambiar}>Cambiar</button>
             {as === "pres" && pv && <><span>Vista: <b>{pv === "preavs" ? "PREAVS" : "OTROS (sin PREAVS)"}</b></span><button type="button" className="btn sm" onClick={() => elegirPv("")}>Cambiar vista</button></>}
-            {esGab && <button type="button" className="btn sm" onClick={() => { window.location.hash = ""; }}>← Volver al panel de gestión</button>}
+            {esGab && !simple && <button type="button" className="btn sm" onClick={() => { window.location.hash = ""; }}>← Volver al panel de gestión</button>}
           </div>
         )}
         {error && <p className="meta" style={{ color: "var(--alert)", fontWeight: 700 }}>No se pudo actualizar: {error}</p>}

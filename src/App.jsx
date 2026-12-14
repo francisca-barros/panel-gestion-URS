@@ -2517,6 +2517,7 @@ function HojaCarga({ ctx }) {
               {vp.length > 200 && <p className="meta">…y {vp.length - 200} más.</p>}
             </details>
           </>}
+          {!(recsG.length > 0 || nAct > 0 || rr.marcar.length > 0 || rr.reintegrar.length > 0 || rr.promover.length > 0) && res.rechazos.length === 0 && <p style={{ fontWeight: 700 }}>No hay nada que guardar con esta opción. {vp.length > 0 && !aplicaAct ? `Hay ${vp.length} cambios a proyectos existentes, pero «Solo agregar» no los aplica.` : `Los ${st.yaExistian} proyectos del archivo ya están en el panel y no tienen cambios (mismo estado y misma fecha de aprobación).`}</p>}
           {res.nCD > 0 && <p className="meta"><b>Chile Despega:</b> la lista trae {res.nCD} códigos. Entran {st.cdNuevos} nuevos (de ellos {st.cdGirado} en «100% Girado» y {st.cdSoloRes} aún sin aprobar en SUBDERE, que entran igual con seguimiento detallado) y se marcan {rr.marcar.length} que ya estaban cargados.</p>}
           {st.catGirado > 0 && <p className="meta"><b>Catástrofe:</b> entran {st.catGirado} proyectos nuevos de catástrofe que están en «100% Girado» (se incluyen aunque ese estado normalmente queda fuera).</p>}
           {st.girOtros > 0 && <p className="meta"><b>Otros 100% Girado (cualquier año):</b> entran {st.girOtros} proyectos nuevos. Si es más de lo que esperabas, cancela y vuelve a cargar con la casilla «Incluir los 100% Girado» desmarcada.</p>}
@@ -3578,7 +3579,7 @@ function SeguimientoInner() {
               )}
               <div className="actions" style={{ marginTop: 10 }}>
                 <button type="button" className="btn" onClick={() => setCdRegion(null)}>Cerrar listado</button>
-                <button type="button" className="btn" onClick={() => { setDrill(cdRegion); setFlt("all"); setLim(25); setQ(""); setCom(""); setEtp(""); setPrg(""); window.scrollTo(0, 0); }}>Ir a actualizar los proyectos de la región</button>
+                <button type="button" className="btn" onClick={() => { setDrill(cdRegion); setFlt("all"); setLim(25); setQ(""); setCom(""); setEtp(""); setPrg(fProg || ""); window.scrollTo(0, 0); }}>Ir a actualizar los proyectos de la región</button>
               </div>
             </div>
           );

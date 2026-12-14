@@ -1781,7 +1781,7 @@ const SEG_ALIAS = {
   codigo: ["id. proyecto", "id proyecto", "codigo proyecto", "codigo", "id"],
   region: ["region cod", "region"],
   comuna: ["comuna"],
-  programa: ["programa"],
+  programa: ["programa", "prog"],
   nombre: ["nombre proyecto", "nombre"],
   monto: ["aporte subdere ($)", "aporte subdere", "monto aporte subdere", "monto subdere", "monto"],
   estado: ["estado", "estado subdere"],
@@ -1789,6 +1789,7 @@ const SEG_ALIAS = {
   faprob: ["fecha aprobacion", "fecha de aprobacion"],
   clasif: ["clasif. especial", "clasif especial", "clasificacion especial"],
   plan: ["plan"],
+  ronda: ["ronda de asignacion"],
 };
 function segRegionId(v) {
   // Se ignoran los apóstrofes (O'Higgins, O´Higgins, O’Higgins) y los puntos, porque cada archivo los escribe distinto
@@ -1809,6 +1810,8 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     for (const campo of Object.keys(SEG_ALIAS)) {
       for (const al of SEG_ALIAS[campo]) { const k = celdas.indexOf(al); if (k >= 0) { c[campo] = k; break; } }
     }
+    // Archivos de verificación: la columna se llama «ESTADO PROYECTO SEL1 <fecha>»
+    if (c.estado == null) { const k = celdas.findIndex(x => x.startsWith("estado proyecto")); if (k >= 0) c.estado = k; }
     if (c.comuna != null && c.nombre != null && c.programa != null && c.region != null) { hi = i; col = c; }
   }
   if (hi < 0) return { error: "No reconozco las columnas. El archivo debe traer al menos: Región, Comuna, Programa y Nombre Proyecto (como el listado de SUBDERE en línea)." };
@@ -1822,7 +1825,7 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     const fila = i + 1, codigo = get("codigo", r), nombre = get("nombre", r);
     // Excepción: los proyectos de la lista Chile Despega entran también si están en «100% Girado»
     // Excepción 2: los proyectos de CATÁSTROFE (la palabra está en el nombre o en «Clasif. Especial») entran también si están en «100% Girado»
-    const enCD = codigosCD.has(codigo), estNorm = segNorm(get("estado", r)), esCat = estNorm === "100% girado" && (segNorm(nombre).includes("catastrofe") || (col.clasif != null && segNorm(get("clasif", r)).includes("catastrofe")));
+    const enCD = codigosCD.has(codigo) || (col.ronda != null && segNorm(get("ronda", r)).includes("chile despega")), estNorm = segNorm(get("estado", r)), esCat = estNorm === "100% girado" && (segNorm(nombre).includes("catastrofe") || (col.clasif != null && segNorm(get("clasif", r)).includes("catastrofe")));
     // Excepción 3: los «100% Girado» aprobados en 2026 (columna Fecha Aprobación) entran también
     const esG26 = estNorm === "100% girado" && col.faprob != null && /(^|\/|-)2026(\D|$)/.test(get("faprob", r).slice(-10)) ;
     // Regla 11-12-2026: «100% Girado» (cód. 23, recursos ya transferidos en su totalidad) entra siempre, de cualquier año; no significa proyecto terminado
@@ -1845,7 +1848,7 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     else if (esGir && !enCD) st.girOtros++;
     const monto = parseInt(get("monto", r).replace(/[^\d]/g, ""), 10);
     const anio = parseInt(get("anio", r), 10);
-    recs.push({ codigo, region_id: rid, comuna, programa, nombre, monto_subdere: Number.isFinite(monto) ? monto : null, anio_creacion: Number.isFinite(anio) ? anio : null, estado_subdere: col.estado != null ? get("estado", r) : null, chile_despega: enCD, solo_resumen: false, plan_listado: col.plan != null ? (get("plan", r) || null) : null, fecha_aprobacion: col.faprob != null ? segFechaISO(get("faprob", r)) : null, origen: "excel", creado_por: autor });
+    recs.push({ codigo, region_id: rid, comuna, programa, nombre, monto_subdere: Number.isFinite(monto) ? monto : null, anio_creacion: Number.isFinite(anio) ? anio : null, estado_subdere: col.estado != null ? get("estado", r) : null, chile_despega: enCD, solo_resumen: false, plan_listado: col.plan != null ? (get("plan", r) || null) : null, fecha_aprobacion: col.faprob != null ? segFechaISO(get("faprob", r)) : null, origen: "excel", creado_por: autor, ...(col.ronda != null && get("ronda", r) ? { ronda_asignacion: get("ronda", r) } : {}) });
   }
   return { stats: st, recs, rechazos };
 }

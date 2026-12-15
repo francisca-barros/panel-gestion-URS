@@ -1864,7 +1864,7 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     if (!rid) { const rv = String(get("region", r) || "").trim(); rech(rv ? `región no reconocida: «${rv.slice(0, 60)}»` : "región vacía"); continue; }
     if (regionPermitida && rid !== regionPermitida) { st.otraRegion++; continue; }
     if (!codigo) { rech("sin código (agrégalo a mano para evitar duplicados)"); continue; }
-    if (codigosExistentes.has(codigo)) { if (codigosRetirados.has(codigo)) st.reintegrar.push(codigo); else if (codigosSoloRes.has(codigo) && !soloRes) st.promover.push({ codigo, estado: get("estado", r), fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); else { st.yaExistian++; st.existentes.push({ codigo, estado: col.estado != null ? get("estado", r) : null, fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); } continue; }
+    if (codigosExistentes.has(codigo)) { if (codigosRetirados.has(codigo)) st.reintegrar.push(codigo); else if (codigosSoloRes.has(codigo) && !soloRes) st.promover.push({ codigo, estado: get("estado", r), fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); else { st.yaExistian++; st.existentes.push({ codigo, monto: (() => { const mm = parseInt(get("monto", r).replace(/[^\d]/g, ""), 10); return Number.isFinite(mm) && mm > 0 ? mm : null; })(), estado: col.estado != null ? get("estado", r) : null, fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); } continue; }
     if (vistos.has(codigo)) { rech("código repetido dentro del archivo"); continue; }
     const comuna = segTitulo(get("comuna", r)), programaOrig = get("programa", r);
     // IRAL se reconoce por el código: la letra B (1-B-2026-71 o 11203260701-B). Solo reemplaza «PMU» / «PMB» a secas; otros programas no se tocan.
@@ -2520,6 +2520,7 @@ function HojaCarga({ ctx }) {
           const patch = {};
           if (x.estado && x.estado !== (p.estado_subdere || "")) patch.estado_subdere = x.estado;
           if (x.fecha && x.fecha !== String(p.fecha_aprobacion || "").slice(0, 10)) patch.fecha_aprobacion = x.fecha;
+          if (x.monto && !(Number(p.monto_subdere) > 0)) patch.monto_subdere = x.monto; // solo completa montos vacíos; nunca pisa un monto que ya existe
           if (Object.keys(patch).length) r.actualizar.push({ id: p.id, patch, antes: { estado_subdere: p.estado_subdere || "", fecha_aprobacion: String(p.fecha_aprobacion || "").slice(0, 10) } });
         }
         setRes(r); setFase("resumen");
@@ -2539,6 +2540,7 @@ function HojaCarga({ ctx }) {
       for (const x of (res.actualizar || [])) {
         if (x.patch.estado_subdere !== undefined) fila(x.id, `Estado SUBDERE: ${v(x.antes.estado_subdere)} → ${v(x.patch.estado_subdere)}`);
         if (x.patch.fecha_aprobacion !== undefined) fila(x.id, `Fecha de aprobación: ${v(x.antes.fecha_aprobacion)} → ${v(x.patch.fecha_aprobacion)}`);
+        if (x.patch.monto_subdere !== undefined) fila(x.id, "Monto SUBDERE: estaba sin dato, se completa con el del archivo");
       }
       for (const x of (res.promover || [])) fila(x.id, `Pasa de «por aprobar» al seguimiento de las URS${x.estado ? ` (estado → «${x.estado}»)` : ""}`);
       for (const id of (res.reintegrar || [])) fila(id, "Estaba retirado: se reintegra al seguimiento");
@@ -2591,7 +2593,7 @@ function HojaCarga({ ctx }) {
           <div className="kpis">
             <div className="kpi"><b>{recsG.length}</b><span>proyectos nuevos que entran</span></div>
             {modo === "actualizar" && res.recs.length - recsG.length > 0 && <div className="kpi"><b>{res.recs.length - recsG.length}</b><span>proyectos nuevos del archivo que NO se agregan</span></div>}
-            {nAct > 0 && <div className="kpi"><b>{nAct}</b><span>ya estaban y se actualizan (estado o fecha de aprobación)</span></div>}
+            {nAct > 0 && <div className="kpi"><b>{nAct}</b><span>ya estaban y se actualizan (estado, fecha de aprobación o monto vacío)</span></div>}
             {(rr.reintegrar || []).length > 0 && <div className="kpi"><b>{rr.reintegrar.length}</b><span>estaban retirados y se reintegran</span></div>}
             <div className="kpi"><b>{st.yaExistian}</b><span>ya estaban en el panel</span></div>
             {(rr.promover || []).length > 0 && <div className="kpi"><b>{rr.promover.length}</b><span>estaban «por aprobar» y ya se aprobaron: pasan al seguimiento de las URS</span></div>}

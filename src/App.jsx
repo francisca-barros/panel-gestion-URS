@@ -3420,7 +3420,7 @@ function SeguimientoInner() {
         <SemTh col="ob" title="Estado actual «En obras» o «En cierre»: obras iniciadas">En obras</SemTh>
         <th className="sem-gap" aria-hidden="true" />
         <SemTh col="ge" title="Indicador de avance de gestión de las URS: proyectos «En licitación» (incluye adjudicados y contratados) más «En obras» (incluye cierre). % = ese monto sobre el monto Transferido (los que están desde «En preparación de bases» en adelante)">Avance de gestión<small style={{ display: "block", fontWeight: 400 }}>(licitación + obras) ÷ transferido</small></SemTh></tr></thead>);
-    const conSem = esGab && verSem; const sNum = { sem: 2, av: conSem ? 3 : 2, et: conSem ? 4 : 3 };
+    const conSem = esGab && (verSem || simple); const sNum = { sem: 2, av: conSem ? 3 : 2, et: conSem ? 4 : 3 };
     const abrirLista = (k) => { setListaAct(v => v === k ? "" : k); setLaReg(""); setLaCom(""); setLaRonda(""); setLaQ(""); setLaLim(40); setTimeout(() => { const el = document.getElementById("seg-lista-act"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120); };
     return (
       <>
@@ -3435,7 +3435,7 @@ function SeguimientoInner() {
           {!simple && <button type="button" className="btn main" onClick={() => setHoja({ tipo: "carga" })}>＋ Cargar desde Excel</button>}
           {!simple && <button type="button" className="btn" onClick={() => setHoja({ tipo: "agregar" })}>＋ Agregar a mano</button>}
           <button type="button" className="btn" title="Descarga un Excel con los proyectos de todas las regiones" onClick={() => descargar(SEG_ORDEN, "proyectos_seguimiento_todas_las_regiones")}>⤓ Descargar Excel</button>
-          {esGab && <button type="button" className="btn" aria-pressed={verSem} onClick={() => setVerSem(v => !v)}>{verSem ? "Ocultar semáforo" : (simple ? "Semáforo PREAVS" : "Semáforo Chile Despega")}</button>}
+          {esGab && !simple && <button type="button" className="btn" aria-pressed={verSem} onClick={() => setVerSem(v => !v)}>{verSem ? "Ocultar semáforo" : (simple ? "Semáforo PREAVS" : "Semáforo Chile Despega")}</button>}
         </div>
         {!simple && <div className="actions" style={{ marginBottom: 18, gap: 6 }}>
           {esGab && <button type="button" className="btn sm" style={{ fontSize: 12, padding: "3px 10px", minHeight: 30 }} onClick={() => setHoja({ tipo: "cd" })}>Marcar proyectos Chile Despega</button>}
@@ -3495,7 +3495,7 @@ function SeguimientoInner() {
             </div>);
         })()}
         </section>
-        {esGab && verSem && <section id="seg-semaforo" className="gsec gsec-sem" aria-labelledby="gs-sem">
+        {esGab && (verSem || simple) && <section id="seg-semaforo" className="gsec gsec-sem" aria-labelledby="gs-sem">
           <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>{simple ? "Semáforo PREAVS" : "Semáforo Chile Despega"} · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}{semPreavs || (as === "pres" && pv) ? "" : " · solo PMU y PMB"}</h2>
           <div className="chips" role="group" aria-label="Tanda" style={{ marginBottom: 8 }}>
             {[["todas", "Ambas tandas"], ["1", "1ª tanda"], ["2", "2ª tanda"]].map(([k, l]) => <button key={k} type="button" className="chip" aria-pressed={semTanda === k} onClick={() => setSemTanda(k)}>{l}</button>)}

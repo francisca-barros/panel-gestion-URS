@@ -1785,7 +1785,7 @@ const SEG_ALIAS = {
   comuna: ["comuna"],
   programa: ["programa", "prog"],
   nombre: ["nombre proyecto", "nombre"],
-  monto: ["aporte subdere ($)", "aporte subdere", "monto aporte subdere", "monto subdere", "monto"],
+  monto: ["aporte subdere ($)", "aporte subdere", "monto aporte subdere", "monto aporte subdere ($)", "monto subdere", "monto"],
   estado: ["estado", "estado subdere"],
   anio: ["ano creacion", "anio creacion"],
   faprob: ["fecha aprobacion", "fecha de aprobacion"],
@@ -1832,6 +1832,8 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     }
     // Archivos de verificación: la columna se llama «ESTADO PROYECTO SEL1 <fecha>»
     if (c.estado == null) { const k = celdas.findIndex(x => x.startsWith("estado proyecto")); if (k >= 0) c.estado = k; }
+    // Respaldo para el monto: «Monto Aporte Subdere (…)» con cualquier sufijo, salvo las columnas de verificación (SEL1)
+    if (c.monto == null) { const k = celdas.findIndex(x => x.startsWith("monto aporte subdere") && !x.includes("sel1") && !x.includes("verificacion")); if (k >= 0) c.monto = k; }
     if (c.comuna != null && c.nombre != null && c.programa != null && c.region != null) { hi = i; col = c; }
   }
   if (hi < 0) return { error: "No reconozco las columnas. El archivo debe traer al menos: Región, Comuna, Programa y Nombre Proyecto (como el listado de SUBDERE en línea)." };
@@ -2000,6 +2002,7 @@ const SEG_CSS = `.seg{--bg: #FFFFFF; --panel: #EDF0F5; --card: #FFFFFF; --ink: #
 @media (max-width: 600px){.seg .kpis{grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;} .seg .kpi{padding: 8px 10px;} .seg .kpi b{font-size: 24px;} .seg .kpi span{font-size: 12px;} .seg h1{font-size: 21px;} .seg .bar{grid-template-columns: 1fr 52px;} .seg .bar .track{grid-column: 1 / -1; grid-row: 2;}}
 .seg .lnk-proy{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--primary);text-align:left;cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;}
 .seg .lnk-proy:hover{text-decoration-style:solid;}
+.seg article.card.foco{outline: 4px solid var(--accent); outline-offset: 3px; box-shadow: 0 0 0 8px rgba(255,220,0,.35);}
 .seg .lapiz{margin-left: 10px; padding: 0 9px; min-height: 28px; font-size: 16px; line-height: 1; vertical-align: middle;}
 .seg .gate{display: grid; gap: 8px; grid-template-columns: 1fr; max-width: 520px; margin-top: 12px;} .seg .gate .who-opt{width: 100%; min-height: 52px;}
 .seg .who[hidden], .seg .note[hidden]{display: none;}
@@ -2931,27 +2934,6 @@ function SecEp({ ctx, it }) {
   );
 }
 
-// Ficha de un proyecto: datos y accesos a editar, anotar el estado, ver el detalle y el historial
-function HojaProyecto({ ctx, it }) {
-  const { p, cur } = it; const e = cur ? SEG_ETAPAS[SEG_ETAPA_IDX[cur.etapa]] : null;
-  const ir = (tipo) => ctx.setHoja({ tipo, id: p.id });
-  return (
-    <Hoja titulo="Proyecto" onClose={() => ctx.setHoja(null)}>
-      <h2>{p.nombre}</h2>
-      <p className="meta">{p.comuna} · Región de {ctx.labelReg(p.region_id)}</p>
-      <p className="meta">{p.programa}{SEG_LINEA[p.programa] ? " (" + SEG_LINEA[p.programa] + ")" : ""} · {segClp(p.monto_subdere)} · {p.codigo ? "Código " + p.codigo : "Sin código"}</p>
-      <p className="meta">Estado: <b>{p.solo_resumen ? "Por aprobar" : (e ? e.n : "Sin información")}</b>{cur ? ` · anotado el ${fmtFecha(cur.fecha)}${cur.autor ? " por " + cur.autor : ""}` : " · las URS aún no han anotado nada"}</p>
-      <div className="actions" style={{ flexWrap: "wrap" }}>
-        <button type="button" className="btn main" onClick={() => ir("editar")}>✎ Editar datos del proyecto</button>
-        {!p.solo_resumen && <button type="button" className="btn" onClick={() => ir("actualizar")}>Anotar estado</button>}
-        {!p.solo_resumen && <button type="button" className="btn" onClick={() => ir("detalle")}>Detalle (licitación, contrato…)</button>}
-        <button type="button" className="btn" onClick={() => ir("historial")}>Historial</button>
-        <button type="button" className="btn" onClick={() => ctx.setHoja(null)}>Cerrar</button>
-      </div>
-    </Hoja>
-  );
-}
-
 function HojaDetalle({ ctx, it }) {
   const etapa = it.cur ? it.cur.etapa : "licitacion";
   const [sec, setSec] = useState({ bases: "lic", licitacion: "lic", adjudicado: "adj", contratado: "con", obras: "ep", cierre: "ep" }[etapa] || "lic");
@@ -3423,6 +3405,12 @@ function SeguimientoInner() {
         <th className="sem-gap" aria-hidden="true" />
         <SemTh col="ge" title="Indicador de avance de gestión de las URS: proyectos «En licitación» (incluye adjudicados y contratados) más «En obras» (incluye cierre). % = ese monto sobre el monto Transferido (los que están desde «En preparación de bases» en adelante)">Avance de gestión<small style={{ display: "block", fontWeight: 400 }}>(licitación + obras) ÷ transferido</small></SemTh></tr></thead>);
     const conSem = esGab && (verSem || simple); const sNum = { sem: 2, av: conSem ? 3 : 2, et: conSem ? 4 : 3 };
+    // Lleva a la lista de la región del proyecto y se ubica en ese proyecto (lo resalta unos segundos)
+    const irAProyecto = (p, cat) => {
+      setDrill(p.region_id); setFlt(cat === "ok" || cat === "vie" || cat === "sin" ? cat : "all"); setLim(5000); setQ(""); setCom(""); setEtp(""); setPrg(""); setCdReg(false); setRdReg("");
+      window.scrollTo(0, 0);
+      setTimeout(() => { const el = document.getElementById("seg-p-" + p.id); if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("foco"); setTimeout(() => el.classList.remove("foco"), 5000); }, 350);
+    };
     const abrirLista = (k) => { setListaAct(v => v === k ? "" : k); setLaReg(""); setLaCom(""); setLaRonda(""); setLaQ(""); setLaLim(40); setTimeout(() => { const el = document.getElementById("seg-lista-act"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120); };
     return (
       <>
@@ -3481,7 +3469,7 @@ function SeguimientoInner() {
                       <tr key={x.p.id}>
                         <td style={{ textAlign: "left" }}>{labelReg(x.p.region_id)}</td>
                         <td style={{ textAlign: "left" }}>{x.p.comuna}</td>
-                        <td className="tcom-nombre"><button type="button" className="lnk-proy" title="Abrir el proyecto para editarlo" onClick={() => setHoja({ tipo: "proyecto", id: x.p.id })}>{x.p.nombre}</button>{x.p.codigo && <small style={{ display: "block", fontWeight: 400 }}>{x.p.codigo}</small>}
+                        <td className="tcom-nombre"><button type="button" className="lnk-proy" title="Ir a este proyecto dentro de su región" onClick={() => irAProyecto(x.p, listaAct)}>{x.p.nombre}</button>{x.p.codigo && <small style={{ display: "block", fontWeight: 400 }}>{x.p.codigo}</small>}
                           {x.p.chile_despega && <> <span className="tag">Chile Despega</span></>}{segRondaEtq(x.p) && <> <span className="tag tag-ronda" title="Ronda de asignación">{segRondaEtq(x.p)}</span></>}</td>
                         <td>{x.p.programa}{SEG_LINEA[x.p.programa] && <> <span className="tag">{SEG_LINEA[x.p.programa]}</span></>}</td>
                         <td>{"$" + (Number(x.p.monto_subdere) || 0).toLocaleString("es-CL")}</td>
@@ -3711,7 +3699,7 @@ function SeguimientoInner() {
   const Tarjeta = ({ it }) => {
     const { p, cur, est } = it;
     if (!it.activo) return (
-      <article key={p.id} className="card">
+      <article key={p.id} id={"seg-p-" + p.id} className="card">
         <h3>{p.nombre}</h3>
         <div className="meta">{p.comuna} · {p.programa}{SEG_LINEA[p.programa] && <> <span className="tag">{SEG_LINEA[p.programa]}</span></>} · {segClp(p.monto_subdere)} · {p.codigo ? "Código " + p.codigo : "Sin código"}</div>
         <div className="meta">Retirado del seguimiento{it.retiro ? `: ${fmtFecha(it.retiro.fecha)} por ${it.retiro.autor}${it.retiro.nota ? `. Motivo: ${it.retiro.nota}` : ""}` : ""}</div>
@@ -3719,7 +3707,7 @@ function SeguimientoInner() {
       </article>
     );
     return (
-      <article key={p.id} className={"card " + est}>
+      <article key={p.id} id={"seg-p-" + p.id} className={"card " + est}>
         <h3>{p.nombre}<button type="button" className="btn sm lapiz" title="Editar los datos del proyecto" aria-label={"Editar los datos de " + p.nombre} onClick={() => setHoja({ tipo: "editar", id: p.id })}>✎</button></h3>
         <div className="meta">{p.comuna} · {p.programa}{SEG_LINEA[p.programa] && <> <span className="tag">{SEG_LINEA[p.programa]}</span></>} · {segClp(p.monto_subdere)} · {p.codigo ? "Código " + p.codigo : <span className="pill sin">Sin código, completar por URS</span>}</div>
         <div className="row"><span className="meta">Estado:</span><span className={"pill " + est}>{cur ? SEG_ETAPAS[SEG_ETAPA_IDX[cur.etapa]].n : "Sin información"}</span>{p.chile_despega && <span className="tag">Chile Despega</span>}{segRondaEtq(p) && <span className="tag tag-ronda" title="Ronda de asignación">{segRondaEtq(p)}</span>}</div>
@@ -3826,7 +3814,6 @@ function SeguimientoInner() {
       {hoja && hoja.tipo === "agregar" && <HojaAgregar ctx={ctx} regionInicial={hoja.region} />}
       {hoja && hoja.tipo === "editar" && <HojaEditar ctx={ctx} id={hoja.id} />}
       {hoja && hoja.tipo === "carga" && <HojaCarga ctx={ctx} />}
-      {hoja && hoja.tipo === "proyecto" && hojaItem && <HojaProyecto ctx={ctx} it={hojaItem} />}
       {hoja && hoja.tipo === "detalle" && hojaItem && <HojaDetalle ctx={ctx} it={hojaItem} />}
       {hoja && hoja.tipo === "cd" && <HojaCD ctx={ctx} />}
       {hoja && hoja.tipo === "lics" && <HojaLics ctx={ctx} titulo={hoja.titulo} items={items.filter(x => (hoja.ids || []).includes(x.p.id))} />}

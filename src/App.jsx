@@ -1842,7 +1842,14 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     if (!codigo) { rech("sin código (agrégalo a mano para evitar duplicados)"); continue; }
     if (codigosExistentes.has(codigo)) { if (codigosRetirados.has(codigo)) st.reintegrar.push(codigo); else if (codigosSoloRes.has(codigo) && !soloRes) st.promover.push({ codigo, estado: get("estado", r), fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); else { st.yaExistian++; st.existentes.push({ codigo, estado: col.estado != null ? get("estado", r) : null, fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); } continue; }
     if (vistos.has(codigo)) { rech("código repetido dentro del archivo"); continue; }
-    const comuna = segTitulo(get("comuna", r)), programa = get("programa", r);
+    const comuna = segTitulo(get("comuna", r)), programaOrig = get("programa", r);
+    // IRAL se reconoce por el código: la letra B (1-B-2026-71 o 11203260701-B). Solo reemplaza «PMU» / «PMB» a secas; otros programas no se tocan.
+    let programa = programaOrig;
+    { const cb = String(codigo || "").trim(), pn = segNorm(programaOrig);
+      if (/^\d+-B-\d{4}-\d+$/i.test(cb) || /^\d{8,11}-B$/i.test(cb)) {
+        if (pn === "pmb" || (pn === "pmu" && /^\d{8,11}-B$/i.test(cb))) programa = "PMB Tradicional";
+        else if (pn === "pmu") programa = "Tradicional";
+      } }
     if (!comuna || !nombre || !programa) { rech("faltan datos (comuna, programa o nombre)"); continue; }
     vistos.add(codigo);
     if (enCD) { st.cdNuevos++; if (estNorm === "100% girado") st.cdGirado++; if (soloRes) st.cdSoloRes++; }

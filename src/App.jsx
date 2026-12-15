@@ -1769,11 +1769,13 @@ async function segLeerMatriz(file) {
   let wb;
   if (nombre.endsWith(".csv") || nombre.endsWith(".txt")) wb = XLSX.read(segDecodificar(bytes).replace(/^﻿/, ""), { type: "string" });
   else wb = XLSX.read(bytes, { type: "array" });
-  let mejor = null, n = -1;
+  let mejor = null, n = -1; const todas = [];
   for (const nm of wb.SheetNames) {
     const m = XLSX.utils.sheet_to_json(wb.Sheets[nm], { header: 1, defval: "", raw: false });
+    if (m.length > 1) todas.push(m);
     if (m.length > n) { n = m.length; mejor = m; }
   }
+  if (mejor) mejor.todas = todas; // para leer también las demás hojas (p. ej. «ASIGNACIONES» e «IRAL»)
   return mejor || [];
 }
 
@@ -1802,14 +1804,31 @@ function segRegionId(v) {
   for (const c of Object.keys(SEG_REG)) if (s.includes(lim(SEG_REG[c]))) return SEG_REG_ID[c];
   return null;
 }
+// Igual que segAnalizar, pero lee todas las hojas del archivo que tengan las columnas (suma los resultados)
+function segAnalizarTodas(matriz, opts) {
+  const mats = (matriz && matriz.todas && matriz.todas.length > 1) ? matriz.todas : [matriz];
+  const rs = mats.map(m => segAnalizar(m, opts)).filter(r => !r.error);
+  if (!rs.length) return segAnalizar(matriz, opts);
+  if (rs.length === 1) return rs[0];
+  const out = { stats: { ...rs[0].stats, reintegrar: [], promover: [], existentes: [] }, recs: [], rechazos: [] };
+  const vistos = new Set();
+  for (const r of rs) {
+    for (const k of Object.keys(r.stats)) { if (typeof r.stats[k] === "number") { if (r !== rs[0]) out.stats[k] += r.stats[k]; } else if (Array.isArray(r.stats[k])) out.stats[k] = out.stats[k].concat(r.stats[k]); else if (k === "sinEstado") out.stats[k] = out.stats[k] && r.stats[k]; }
+    for (const x of r.recs) { if (vistos.has(x.codigo)) { out.rechazos.push({ fila: "", codigo: x.codigo, nombre: x.nombre, motivo: "código repetido en otra hoja del archivo" }); continue; } vistos.add(x.codigo); out.recs.push(x); }
+    out.rechazos.push(...r.rechazos);
+  }
+  out.hojas = rs.length;
+  return out;
+}
 // Analiza la matriz leída. regionPermitida: id de región (jefe URS) o null (gabinete: todas)
-function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigosCD = new Set(), codigosRetirados = new Set(), codigosSoloRes = new Set(), incluirGirado = true }) {
+function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigosCD = new Set(), codigosRetirados = new Set(), codigosSoloRes = new Set(), incluirGirado = true, incluirNoTransf = false }) {
   let hi = -1, col = {};
   for (let i = 0; i < Math.min(matriz.length, 40) && hi < 0; i++) {
     const celdas = matriz[i].map(segNorm);
     const c = {};
     for (const campo of Object.keys(SEG_ALIAS)) {
-      for (const al of SEG_ALIAS[campo]) { const k = celdas.indexOf(al); if (k >= 0) { c[campo] = k; break; } }
+      // Si hay varias columnas posibles (p. ej. tablas resumen al costado), se usa la más a la izquierda
+      for (const al of SEG_ALIAS[campo]) { const k = celdas.indexOf(al); if (k >= 0 && (c[campo] == null || k < c[campo])) c[campo] = k; }
     }
     // Archivos de verificación: la columna se llama «ESTADO PROYECTO SEL1 <fecha>»
     if (c.estado == null) { const k = celdas.findIndex(x => x.startsWith("estado proyecto")); if (k >= 0) c.estado = k; }
@@ -1817,11 +1836,12 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
   }
   if (hi < 0) return { error: "No reconozco las columnas. El archivo debe traer al menos: Región, Comuna, Programa y Nombre Proyecto (como el listado de SUBDERE en línea)." };
   const get = (f, r) => (col[f] == null ? "" : String(r[col[f]] == null ? "" : r[col[f]]).replace(/\s+/g, " ").trim());
-  const st = { leidas: 0, fueraAlcance: 0, otraRegion: 0, yaExistian: 0, reintegrar: [], promover: [], existentes: [], cdSoloRes: 0, cdNuevos: 0, cdGirado: 0, catGirado: 0, g26: 0, girOtros: 0, sinEstado: col.estado == null };
+  const st = { leidas: 0, fueraAlcance: 0, otraRegion: 0, yaExistian: 0, reintegrar: [], promover: [], existentes: [], cdSoloRes: 0, cdNuevos: 0, cdGirado: 0, catGirado: 0, g26: 0, girOtros: 0, noTransf: 0, eliminados: 0, sinEstado: col.estado == null };
   const recs = [], rechazos = [], vistos = new Set();
   for (let i = hi + 1; i < matriz.length; i++) {
     const r = matriz[i];
     if (!r || r.every(x => String(x == null ? "" : x).trim() === "")) continue;
+    if (!get("codigo", r) && !get("nombre", r) && !get("comuna", r) && !get("programa", r)) continue; // filas con datos solo en tablas resumen del costado
     st.leidas++;
     const fila = i + 1, codigo = get("codigo", r), nombre = get("nombre", r);
     // Excepción: los proyectos de la lista Chile Despega entran también si están en «100% Girado»
@@ -1832,7 +1852,11 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     // Regla 11-12-2026: «100% Girado» (cód. 23, recursos ya transferidos en su totalidad) entra siempre, de cualquier año; no significa proyecto terminado
     const esGir = incluirGirado && estNorm === "100% girado";
     const soloRes = enCD && col.estado != null && !(SEG_ESTADOS_ALCANCE.includes(estNorm) || estNorm === "100% girado"); // Chile Despega aún sin aprobar: entra solo para el resumen de gabinete
-    if (col.estado != null && !(SEG_ESTADOS_ALCANCE.includes(estNorm) || enCD || esCat || esG26 || esGir)) { st.fueraAlcance++; continue; }
+    // Asignados de este año que aún no están transferidos (En Resolución, Elegible, Asignado…): entran en «En trámite». Nunca entran los eliminados, cerrados ni sin efecto.
+    const rondaN = col.ronda != null ? segNorm(get("ronda", r)) : "";
+    if (rondaN === "eliminado") { st.eliminados++; continue; }
+    const esNoT = incluirNoTransf && col.estado != null && estNorm !== "" && !/(cerrad|terminad|sin efecto|elimin|rechazad|anulad|desist)/.test(estNorm);
+    if (col.estado != null && !(SEG_ESTADOS_ALCANCE.includes(estNorm) || enCD || esCat || esG26 || esGir || esNoT)) { st.fueraAlcance++; continue; }
     let rid = segRegionId(get("region", r));
     // Si el texto de la región no se reconoce, se intenta con el código tipo «11203260701-B» (empieza con el código de comuna: región = 1 o 2 primeros dígitos)
     if (!rid) { const mc = String(get("codigo", r) || "").trim().match(/^(\d{10,11})-[A-Za-z]/); if (mc) rid = SEG_REG_ID[+(mc[1].length === 11 ? mc[1].slice(0, 2) : mc[1].slice(0, 1))] || null; }
@@ -1856,6 +1880,7 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     if (esCat && !enCD) st.catGirado++;
     else if (esG26 && !enCD) st.g26++;
     else if (esGir && !enCD) st.girOtros++;
+    else if (esNoT && !enCD && !SEG_ESTADOS_ALCANCE.includes(estNorm)) st.noTransf++;
     const monto = parseInt(get("monto", r).replace(/[^\d]/g, ""), 10);
     const anio = parseInt(get("anio", r), 10);
     recs.push({ codigo, region_id: rid, comuna, programa, nombre, monto_subdere: Number.isFinite(monto) ? monto : null, anio_creacion: Number.isFinite(anio) ? anio : null, estado_subdere: col.estado != null ? get("estado", r) : null, chile_despega: enCD, solo_resumen: false, plan_listado: col.plan != null ? (get("plan", r) || null) : null, fecha_aprobacion: col.faprob != null ? segFechaISO(get("faprob", r)) : null, origen: "excel", creado_por: autor, ...(col.ronda != null && get("ronda", r) ? { ronda_asignacion: get("ronda", r) } : {}) });
@@ -2472,6 +2497,7 @@ function HojaCarga({ ctx }) {
     const [cdTxt, setCdTxt] = useState("");
     const [modo, setModo] = useState(esGab ? "agregar" : "ambos"); // gabinete: por defecto SOLO agrega proyectos nuevos y no toca los existentes
     const [cdAgregar, setCdAgregar] = useState(false);
+    const [incNoT, setIncNoT] = useState(esGab); // incluir los asignados que aún no están transferidos
     const [incGir, setIncGir] = useState(true); // incluir los «100% Girado» de cualquier año
     async function leer(file) {
       if (!file) return;
@@ -2479,7 +2505,7 @@ function HojaCarga({ ctx }) {
       try {
         const matriz = await segLeerMatriz(file);
         const codigosCD = new Set(esGab ? cdTxt.split(/[\n\r\t;]+/).map(x => x.trim()).filter(Boolean) : []);
-        const r = segAnalizar(matriz, { regionPermitida: esGab ? null : as, codigosExistentes: new Set(datos.pr.map(p => p.codigo).filter(Boolean)), codigosRetirados: new Set(datos.pr.filter(p => !p.activo && p.codigo).map(p => p.codigo)), codigosSoloRes: new Set(datos.pr.filter(p => p.solo_resumen && p.codigo).map(p => p.codigo)), autor, codigosCD, incluirGirado: incGir });
+        const r = segAnalizarTodas(matriz, { regionPermitida: esGab ? null : as, incluirNoTransf: incNoT, codigosExistentes: new Set(datos.pr.map(p => p.codigo).filter(Boolean)), codigosRetirados: new Set(datos.pr.filter(p => !p.activo && p.codigo).map(p => p.codigo)), codigosSoloRes: new Set(datos.pr.filter(p => p.solo_resumen && p.codigo).map(p => p.codigo)), autor, codigosCD, incluirGirado: incGir });
         if (r.error) { setErr(r.error); setFase("elegir"); return; }
         const idRet = new Map(datos.pr.filter(p => !p.activo && p.codigo).map(p => [p.codigo, p.id]));
         r.reintegrar = r.stats.reintegrar.map(c => idRet.get(c)).filter(Boolean);
@@ -2550,6 +2576,7 @@ function HojaCarga({ ctx }) {
             <textarea id="seg-cdl" style={{ minHeight: 90 }} value={cdTxt} onChange={e => setCdTxt(e.target.value)} placeholder="Pega aquí los códigos Chile Despega, uno por línea" />
             <p className="meta">Los proyectos de esta lista entran aunque estén en «100% Girado» o aún sin aprobar (estos últimos entran igual con seguimiento detallado: las URS los ven y los actualizan), quedan marcados como Chile Despega y los que ya estaban cargados también se marcan. Pega la lista ANTES de elegir el archivo.</p></div>}
           <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "8px 0" }}><input type="checkbox" checked={incGir} onChange={e => setIncGir(e.target.checked)} /> Incluir los proyectos «100% Girado» de cualquier año (recursos ya transferidos; no significa que la obra esté terminada)</label>
+          {esGab && <label style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "8px 0" }}><input type="checkbox" checked={incNoT} onChange={e => setIncNoT(e.target.checked)} style={{ marginTop: 5 }} /> <span>Incluir también los <b>asignados que aún no están transferidos</b> (En Resolución, Elegible, Asignado, etc.). Entran en «En trámite» y se van actualizando al volver a cargar el archivo. Nunca entran los de ronda «Eliminado» ni los cerrados o sin efecto.</span></label>}
           <div className="fld"><label htmlFor="seg-file">Archivo</label><input type="file" id="seg-file" accept=".xls,.xlsx,.csv,.txt" onChange={e => leer(e.target.files[0])} /></div>
         </>}
         {fase === "leyendo" && <p>Leyendo el archivo… puede tardar unos segundos.</p>}
@@ -2586,6 +2613,9 @@ function HojaCarga({ ctx }) {
           {res.nCD > 0 && <p className="meta"><b>Chile Despega:</b> la lista trae {res.nCD} códigos. Entran {st.cdNuevos} nuevos (de ellos {st.cdGirado} en «100% Girado» y {st.cdSoloRes} aún sin aprobar en SUBDERE, que entran igual con seguimiento detallado) y se marcan {rr.marcar.length} que ya estaban cargados.</p>}
           {st.catGirado > 0 && <p className="meta"><b>Catástrofe:</b> entran {st.catGirado} proyectos nuevos de catástrofe que están en «100% Girado» (se incluyen aunque ese estado normalmente queda fuera).</p>}
           {st.girOtros > 0 && <p className="meta"><b>Otros 100% Girado (cualquier año):</b> entran {st.girOtros} proyectos nuevos. Si es más de lo que esperabas, cancela y vuelve a cargar con la casilla «Incluir los 100% Girado» desmarcada.</p>}
+          {st.noTransf > 0 && <p className="meta"><b>Asignados aún no transferidos:</b> entran {st.noTransf} proyectos nuevos en «En trámite». Si es más de lo que esperabas, cancela y vuelve a cargar con la casilla desmarcada.</p>}
+          {st.eliminados > 0 && <p className="meta">Se omitieron {st.eliminados} filas con ronda «Eliminado».</p>}
+          {res.hojas > 1 && <p className="meta">Se leyeron {res.hojas} hojas del archivo.</p>}
           {st.g26 > 0 && <p className="meta"><b>100% Girado aprobados en 2026:</b> entran {st.g26} proyectos nuevos (se incluyen aunque ese estado normalmente queda fuera).</p>}
           <p className="meta">Filas leídas: {st.leidas}. Fuera de alcance (estado distinto de Aprobado, Con Anticipo Solicitado, Con Giro por Anticipo, En Ejecución, 100% Girado o En Proceso de Cierre): {st.fueraAlcance}.{!esGab && ` De otra región (se ignoran): ${st.otraRegion}.`}{st.sinEstado && " ATENCIÓN: el archivo no trae columna «Estado», no se pudo filtrar por alcance."}</p>
           {res.rechazos.length > 0 && <>
@@ -3318,14 +3348,15 @@ function SeguimientoInner() {
       r.n++; r.m += m;
       const k = (!p.solo_resumen && x.cur) ? SEG_ETAPA_IDX[x.cur.etapa] : -1; // 0 = En trámite, 1 = prep. bases, 2-4 = licitación/adjudicado/contratado, 5-6 = obras/cierre
       const sinEst = !p.solo_resumen && x.est === "sin"; // aprobado que las URS nunca han anotado: para el semáforo se asume en trámite
-      if (p.solo_resumen || k === 0 || sinEst) { r.pa++; r.mpa += m; }
-      if (sinEst) r.sa++;
+      // Regla 15-12-2026: transferido = etapa URS desde «En preparación de bases» O estado SUBDERE en línea Con Giro por Anticipo, En Ejecución, 100% Girado o En Proceso de Cierre
+      const tx = k >= 1 || (!p.solo_resumen && /^(con giro por anticipo|en ejecucion|100% girado|en proceso de cierre)/.test(segNorm(p.estado_subdere || "")));
+      if (!tx) { r.pa++; r.mpa += m; }
+      if (sinEst && !tx) r.sa++;
       if (enRes(p)) { r.rs++; r.mrs += m; }
-      if (k >= 1) { r.tr++; r.mtr += m; } // Transferido = desde «En preparación de bases» en adelante (criterio de Fran, 07-12-2026)
-      if (k >= 1) { r.ba++; r.mba += m; } // marcados por las URS en «preparación de bases» o en una etapa posterior
+      if (tx) { r.tr++; r.mtr += m; r.ba++; r.mba += m; } // Transferido (los transferidos sin etapa anotada cuentan en «preparación de bases»)
       if (k >= 2) { r.lic++; r.mlic += m; r.idsLic.push(p.id); }
       // Desglose por estado de hoy (cada proyecto cae en una sola casilla): en trámite | sin estado | prep. bases | en licitación (incluye adjudicado y contratado) | en obras (incluye cierre)
-      if (k === 1) { r.ph++; r.mph += m; }
+      if (tx && k <= 1) { r.ph++; r.mph += m; }
       if (k >= 2 && k <= 4) { r.lh++; r.mlh += m; r.idsLh.push(p.id); }
       if (k >= 5) { r.ob++; r.mob += m; }
     };
@@ -3369,7 +3400,7 @@ function SeguimientoInner() {
         <td>{pos}</td>
         <td className="sem-n">{esTot ? nomTot : conRegion
           ? <button type="button" title="Ver las comunas de esta región" onClick={() => { setSemReg(r.reg); setTimeout(() => { const el = document.getElementById("seg-sem-comunas"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80); }}>{r.nom}</button>
-          : <>{r.nom}{!semReg && <small style={{ display: "block", fontWeight: 400 }}>{labelReg(r.reg)}</small>}</>}</td>
+          : <><button type="button" title="Ver los proyectos de esta comuna" onClick={() => { setDrill(r.reg); setFlt("all"); setLim(25); setQ(""); setCom(r.nom); setEtp(""); setPrg(""); window.scrollTo(0, 0); }}>{r.nom}</button>{!semReg && <small style={{ display: "block", fontWeight: 400 }}>{labelReg(r.reg)}</small>}</>}</td>
         <td><b>{r.n}</b><br /><small>{mm(r.m)}</small>{(r.pa + r.tr !== r.n || r.tr !== r.ph + r.lh + r.ob) && <small style={{ display: "block", color: "#8a1520" }} title="Hay proyectos con un estado que no se pudo clasificar">⚠ no cuadra ({r.pa + r.tr})</small>}</td>
         <td title={r.sa > 0 ? r.sa + " de ellos son aprobados que las URS nunca han actualizado (se asumen en trámite)" : undefined}><b>{r.pa}</b><br /><small>{mm(r.mpa)} · {Math.round(r.ppa)}%{r.sa > 0 ? " · " + r.sa + " sin estado" : ""}</small></td>
         {celSem(r.tr, r.mtr, r.ptr, true)}
@@ -3383,7 +3414,7 @@ function SeguimientoInner() {
       <thead><tr><th>#</th><SemTh col="nom" title={nomTit}>{colNom}</SemTh>
         <SemTh col="n" title="Proyectos seleccionados y su monto SUBDERE">Proyectos</SemTh>
         <SemTh col="pa" title="Proyectos sin transferencia: no aprobados en el sistema, marcados «En trámite» por las URS, o sin ningún estado anotado (se asumen en trámite). En trámite + Transferido = 100% de los proyectos">En trámite</SemTh>
-        <SemTh col="tr" title="Proyectos desde «En preparación de bases» en adelante, que se consideran transferidos. Es la suma de las tres columnas siguientes (bases + licitación + obras)">Transferido</SemTh>
+        <SemTh col="tr" title="Proyectos transferidos: con etapa desde «En preparación de bases» en adelante, o con estado SUBDERE en línea Con Giro por Anticipo, En Ejecución, 100% Girado o En Proceso de Cierre (si no tienen etapa anotada se cuentan en «preparación de bases»). Es la suma de las tres columnas siguientes (bases + licitación + obras)">Transferido</SemTh>
         <SemTh col="ba" title="Aprobados cuyo estado actual, anotado por las URS, es «En preparación de bases»">En preparación de bases</SemTh>
         <SemTh col="lh" title="Estado actual «En licitación», más los adjudicados y contratados (se cuentan como licitación). Doble clic en una celda para ver el registro de licitación">En licitación</SemTh>
         <SemTh col="ob" title="Estado actual «En obras» o «En cierre»: obras iniciadas">En obras</SemTh>
@@ -3497,7 +3528,7 @@ function SeguimientoInner() {
               <tbody>{semFilas(semComRows, semComTot, false, semReg ? "TOTAL " + labelReg(semReg).toUpperCase() : "TOTAL")}</tbody>
             </table></div>)}
         </section>}
-        <section className="gsec gsec-av" aria-labelledby="gs-av">
+        {!simple && <section className="gsec gsec-av" aria-labelledby="gs-av">
         <h2 id="gs-av"><span className="gnum" aria-hidden="true">{sNum.av}</span>Avance de actualización por región</h2>
         <p className="meta">Toca una región para ver sus proyectos.</p>
         <div className="bars">
@@ -3508,8 +3539,8 @@ function SeguimientoInner() {
               <b>{pc}%</b>
             </div>); })}
         </div>
-        </section>
-        <section className="gsec gsec-et" aria-labelledby="gs-et">
+        </section>}
+        {!simple && <section className="gsec gsec-et" aria-labelledby="gs-et">
         <h2 id="gs-et"><span className="gnum" aria-hidden="true">{sNum.et}</span>Proyectos por etapa de seguimiento{soloCD ? " · Chile Despega" : ""}</h2>
         {!simple && <div className="chips" role="group" aria-label="Proyectos por etapa" style={{ alignItems: "center" }}>
           <button type="button" className="chip" aria-pressed={!soloCD} onClick={() => { setCdModo(null); setCdMenu(false); setCdRegion(null); }}>Todos los proyectos</button>
@@ -3670,7 +3701,7 @@ function SeguimientoInner() {
             </div>
           );
         })()}
-        </section>
+        </section>}
       </>
     );
   };
@@ -3728,8 +3759,8 @@ function SeguimientoInner() {
         </div>}
         {region !== "__ret" && (
           <div className="actions" style={{ marginBottom: 12 }}>
-            <button type="button" className="btn" onClick={() => setHoja({ tipo: "agregar", region })}>Agregar un proyecto a mano</button>
-            <button type="button" className="btn" onClick={() => setHoja({ tipo: "carga" })}>Cargar proyectos desde Excel</button>
+            {!simple && <button type="button" className="btn" onClick={() => setHoja({ tipo: "agregar", region })}>Agregar un proyecto a mano</button>}
+            {!simple && <button type="button" className="btn" onClick={() => setHoja({ tipo: "carga" })}>Cargar proyectos desde Excel</button>}
             <button type="button" className="btn" onClick={() => descargar([region], "proyectos_seguimiento_" + region)}>Descargar Excel de la región</button>
           </div>
         )}

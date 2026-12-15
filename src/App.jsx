@@ -1973,6 +1973,8 @@ const SEG_CSS = `.seg{--bg: #FFFFFF; --panel: #EDF0F5; --card: #FFFFFF; --ink: #
 .seg .toast button{background: none; border: 0; color: var(--accent); text-decoration: underline; font-weight: 700; cursor: pointer; min-height: 40px;}
 .seg .foot{margin-top: 28px; color: var(--muted); font-size: 12px; max-width: 90ch;}
 @media (max-width: 600px){.seg .kpis{grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;} .seg .kpi{padding: 8px 10px;} .seg .kpi b{font-size: 24px;} .seg .kpi span{font-size: 12px;} .seg h1{font-size: 21px;} .seg .bar{grid-template-columns: 1fr 52px;} .seg .bar .track{grid-column: 1 / -1; grid-row: 2;}}
+.seg .lnk-proy{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--primary);text-align:left;cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;}
+.seg .lnk-proy:hover{text-decoration-style:solid;}
 .seg .lapiz{margin-left: 10px; padding: 0 9px; min-height: 28px; font-size: 16px; line-height: 1; vertical-align: middle;}
 .seg .gate{display: grid; gap: 8px; grid-template-columns: 1fr; max-width: 520px; margin-top: 12px;} .seg .gate .who-opt{width: 100%; min-height: 52px;}
 .seg .who[hidden], .seg .note[hidden]{display: none;}
@@ -2897,6 +2899,27 @@ function SecEp({ ctx, it }) {
   );
 }
 
+// Ficha de un proyecto: datos y accesos a editar, anotar el estado, ver el detalle y el historial
+function HojaProyecto({ ctx, it }) {
+  const { p, cur } = it; const e = cur ? SEG_ETAPAS[SEG_ETAPA_IDX[cur.etapa]] : null;
+  const ir = (tipo) => ctx.setHoja({ tipo, id: p.id });
+  return (
+    <Hoja titulo="Proyecto" onClose={() => ctx.setHoja(null)}>
+      <h2>{p.nombre}</h2>
+      <p className="meta">{p.comuna} · Región de {ctx.labelReg(p.region_id)}</p>
+      <p className="meta">{p.programa}{SEG_LINEA[p.programa] ? " (" + SEG_LINEA[p.programa] + ")" : ""} · {segClp(p.monto_subdere)} · {p.codigo ? "Código " + p.codigo : "Sin código"}</p>
+      <p className="meta">Estado: <b>{p.solo_resumen ? "Por aprobar" : (e ? e.n : "Sin información")}</b>{cur ? ` · anotado el ${fmtFecha(cur.fecha)}${cur.autor ? " por " + cur.autor : ""}` : " · las URS aún no han anotado nada"}</p>
+      <div className="actions" style={{ flexWrap: "wrap" }}>
+        <button type="button" className="btn main" onClick={() => ir("editar")}>✎ Editar datos del proyecto</button>
+        {!p.solo_resumen && <button type="button" className="btn" onClick={() => ir("actualizar")}>Anotar estado</button>}
+        {!p.solo_resumen && <button type="button" className="btn" onClick={() => ir("detalle")}>Detalle (licitación, contrato…)</button>}
+        <button type="button" className="btn" onClick={() => ir("historial")}>Historial</button>
+        <button type="button" className="btn" onClick={() => ctx.setHoja(null)}>Cerrar</button>
+      </div>
+    </Hoja>
+  );
+}
+
 function HojaDetalle({ ctx, it }) {
   const etapa = it.cur ? it.cur.etapa : "licitacion";
   const [sec, setSec] = useState({ bases: "lic", licitacion: "lic", adjudicado: "adj", contratado: "con", obras: "ep", cierre: "ep" }[etapa] || "lic");
@@ -3425,7 +3448,7 @@ function SeguimientoInner() {
                       <tr key={x.p.id}>
                         <td style={{ textAlign: "left" }}>{labelReg(x.p.region_id)}</td>
                         <td style={{ textAlign: "left" }}>{x.p.comuna}</td>
-                        <td className="tcom-nombre">{x.p.nombre}{x.p.codigo && <small style={{ display: "block", fontWeight: 400 }}>{x.p.codigo}</small>}
+                        <td className="tcom-nombre"><button type="button" className="lnk-proy" title="Abrir el proyecto para editarlo" onClick={() => setHoja({ tipo: "proyecto", id: x.p.id })}>{x.p.nombre}</button>{x.p.codigo && <small style={{ display: "block", fontWeight: 400 }}>{x.p.codigo}</small>}
                           {x.p.chile_despega && <> <span className="tag">Chile Despega</span></>}{segRondaEtq(x.p) && <> <span className="tag tag-ronda" title="Ronda de asignación">{segRondaEtq(x.p)}</span></>}</td>
                         <td>{x.p.programa}{SEG_LINEA[x.p.programa] && <> <span className="tag">{SEG_LINEA[x.p.programa]}</span></>}</td>
                         <td>{"$" + (Number(x.p.monto_subdere) || 0).toLocaleString("es-CL")}</td>
@@ -3770,6 +3793,7 @@ function SeguimientoInner() {
       {hoja && hoja.tipo === "agregar" && <HojaAgregar ctx={ctx} regionInicial={hoja.region} />}
       {hoja && hoja.tipo === "editar" && <HojaEditar ctx={ctx} id={hoja.id} />}
       {hoja && hoja.tipo === "carga" && <HojaCarga ctx={ctx} />}
+      {hoja && hoja.tipo === "proyecto" && hojaItem && <HojaProyecto ctx={ctx} it={hojaItem} />}
       {hoja && hoja.tipo === "detalle" && hojaItem && <HojaDetalle ctx={ctx} it={hojaItem} />}
       {hoja && hoja.tipo === "cd" && <HojaCD ctx={ctx} />}
       {hoja && hoja.tipo === "lics" && <HojaLics ctx={ctx} titulo={hoja.titulo} items={items.filter(x => (hoja.ids || []).includes(x.p.id))} />}

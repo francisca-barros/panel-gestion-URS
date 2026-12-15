@@ -1793,7 +1793,8 @@ const SEG_ALIAS = {
 };
 function segRegionId(v) {
   // Se ignoran los apóstrofes (O'Higgins, O´Higgins, O’Higgins) y los puntos, porque cada archivo los escribe distinto
-  const lim = (x) => segNorm(x).replace(/['´`’‘.]/g, "");
+  // Además: «Aisén» = «Aysén» y «Bío Bío» / «Bío-Bío» = «Biobío»
+  const lim = (x) => segNorm(x).replace(/['´`’‘.]/g, "").replace(/aisen/g, "aysen").replace(/bio[ -]bio/g, "biobio");
   const s = lim(v);
   if (!s) return null;
   if (/^\d+$/.test(s)) return SEG_REG_ID[+s] || null;
@@ -1832,9 +1833,11 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     const esGir = incluirGirado && estNorm === "100% girado";
     const soloRes = enCD && col.estado != null && !(SEG_ESTADOS_ALCANCE.includes(estNorm) || estNorm === "100% girado"); // Chile Despega aún sin aprobar: entra solo para el resumen de gabinete
     if (col.estado != null && !(SEG_ESTADOS_ALCANCE.includes(estNorm) || enCD || esCat || esG26 || esGir)) { st.fueraAlcance++; continue; }
-    const rid = segRegionId(get("region", r));
+    let rid = segRegionId(get("region", r));
+    // Si el texto de la región no se reconoce, se intenta con el código tipo «11203260701-B» (empieza con el código de comuna: región = 1 o 2 primeros dígitos)
+    if (!rid) { const mc = String(get("codigo", r) || "").trim().match(/^(\d{10,11})-[A-Za-z]/); if (mc) rid = SEG_REG_ID[+(mc[1].length === 11 ? mc[1].slice(0, 2) : mc[1].slice(0, 1))] || null; }
     const rech = (motivo) => rechazos.push({ fila, codigo, nombre, motivo });
-    if (!rid) { rech("región no reconocida"); continue; }
+    if (!rid) { const rv = String(get("region", r) || "").trim(); rech(rv ? `región no reconocida: «${rv.slice(0, 60)}»` : "región vacía"); continue; }
     if (regionPermitida && rid !== regionPermitida) { st.otraRegion++; continue; }
     if (!codigo) { rech("sin código (agrégalo a mano para evitar duplicados)"); continue; }
     if (codigosExistentes.has(codigo)) { if (codigosRetirados.has(codigo)) st.reintegrar.push(codigo); else if (codigosSoloRes.has(codigo) && !soloRes) st.promover.push({ codigo, estado: get("estado", r), fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); else { st.yaExistian++; st.existentes.push({ codigo, estado: col.estado != null ? get("estado", r) : null, fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); } continue; }

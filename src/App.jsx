@@ -2541,6 +2541,125 @@ function HojaAgregar({ ctx, regionInicial }) {
     );
 }
 
+// Lee el Excel que baja el panel («Descargar Excel») con las columnas «llenar» y arma la lista de actualizaciones.
+// Devuelve { filas: [{ hoja, fila, codigo, it, etapa, etapaTxt, fecha, nota, quien, errores:[], avisos:[] }], sinFormato: bool, hojas }
+async function segLeerActualizaciones(file, items, as, esGab) {
+  const XLSX = await import("xlsx");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const wb = XLSX.read(bytes, { type: "array", cellDates: true });
+  const hoy = segHoy();
+  const porCodigo = new Map(); items.forEach(x => { if (x.p.codigo) porCodigo.set(String(x.p.codigo).trim().toUpperCase(), x); });
+  const etapaPorNombre = new Map(SEG_ETAPAS.map(e => [segNorm(e.n), e]));
+  const filas = []; const vistos = new Map(); let hojasLeidas = 0;
+  for (const nm of wb.SheetNames) {
+    const m = XLSX.utils.sheet_to_json(wb.Sheets[nm], { header: 1, defval: "", raw: true });
+    let hi = -1, col = {};
+    for (let i = 0; i < Math.min(m.length, 15); i++) {
+      const h = m[i].map(c => segNorm(c));
+      const iCod = h.findIndex(x => x === "codigo"), iEt = h.findIndex(x => x.startsWith("nueva etapa"));
+      if (iCod >= 0 && iEt >= 0) {
+        hi = i; col = { cod: iCod, et: iEt, fe: h.findIndex(x => x.startsWith("fecha")), no: h.findIndex(x => x.startsWith("nota (llenar)") || x === "nota (llenar)"), qu: h.findIndex(x => x.startsWith("quien actualiza")) };
+        if (col.no < 0) col.no = h.findIndex((x, k) => k > iEt && x.startsWith("nota"));
+        break;
+      }
+    }
+    if (hi < 0) continue;
+    hojasLeidas++;
+    for (let r = hi + 1; r < m.length; r++) {
+      const row = m[r];
+      const g = (k) => (col[k] >= 0 ? row[col[k]] : "");
+      const etTxt = String(g("et") ?? "").trim(), feRaw = g("fe"), nota = String(g("no") ?? "").trim(), quien = String(g("qu") ?? "").trim();
+      const feVacia = feRaw === "" || feRaw == null;
+      if (!etTxt && feVacia && !nota && !quien) continue; // fila sin actualización
+      const codigo = String(row[col.cod] ?? "").trim();
+      const f = { hoja: nm, fila: r + 1, codigo, it: null, etapa: null, etapaTxt: etTxt, fecha: null, nota, quien, errores: [], avisos: [] };
+      if (!codigo) f.errores.push("la fila no tiene código");
+      else {
+        const it = porCodigo.get(codigo.toUpperCase());
+        if (!it) f.errores.push("el código no existe en el panel");
+        else if (!it.activo) f.errores.push("el proyecto está retirado del seguimiento");
+        else if (!esGab && it.p.region_id !== as) f.errores.push("el proyecto es de otra región");
+        else f.it = it;
+      }
+      if (etTxt) { const e = etapaPorNombre.get(segNorm(etTxt)); if (e) f.etapa = e.id; else f.errores.push(`la etapa «${etTxt}» no es válida (usa: ${SEG_ETAPAS.map(x => x.n).join(", ")})`); }
+      else if (f.it && f.it.cur) { f.etapa = f.it.cur.etapa; f.avisos.push("sin etapa nueva: se mantiene la actual"); }
+      else if (f.it) f.errores.push("falta la nueva etapa");
+      if (feVacia) { f.fecha = hoy; f.avisos.push("sin fecha: se usa la de hoy"); }
+      else { const iso = segFechaISO(feRaw); if (!iso) f.errores.push(`la fecha «${String(feRaw)}» no se entiende (usa dd-mm-aaaa)`); else if (iso > hoy) f.errores.push("la fecha es futura"); else f.fecha = iso; }
+      if (!quien) f.errores.push("falta «QUIÉN ACTUALIZA»");
+      if (f.etapa === "licitacion" && !nota) f.errores.push("«En licitación» exige en la nota el código de la licitación");
+      if (f.it && f.etapa && f.fecha && !f.errores.length) {
+        if (f.it.hist.some(a => !a.anulada && a.tipo === "avance" && a.etapa === f.etapa && String(a.fecha).slice(0, 10) === f.fecha && (a.nota || "") === nota)) f.errores.push("esta actualización ya está registrada");
+        else if (f.it.cur && f.fecha < String(f.it.cur.fecha).slice(0, 10)) f.avisos.push("la fecha es anterior a la última anotación: no cambiará el estado actual del proyecto");
+      }
+      if (f.it && !f.errores.length) {
+        const clave = [f.it.p.id, f.etapa, f.fecha, nota, quien].join("|");
+        if (vistos.has(f.it.p.id)) { if (vistos.get(f.it.p.id) === clave) f.errores.push("repetida (ya viene en otra hoja del archivo)"); else f.avisos.push("este proyecto viene más de una vez con datos distintos: se guardan ambas anotaciones"); }
+        vistos.set(f.it.p.id, clave);
+      }
+      filas.push(f);
+    }
+  }
+  return { filas, sinFormato: hojasLeidas === 0, hojas: hojasLeidas };
+}
+
+function HojaActualizaciones({ ctx }) {
+  const { items, esGab, as, fetcher, recargar, setHoja, autor, labelReg } = ctx;
+  const [fase, setFase] = useState("elegir"); // elegir | leyendo | resumen | guardando | listo
+  const [res, setRes] = useState(null);
+  const [err, setErr] = useState("");
+  const [n, setN] = useState(0);
+  async function leer(file) {
+    if (!file) return;
+    setFase("leyendo"); setErr("");
+    try { const r = await segLeerActualizaciones(file, items, as, esGab); setRes(r); setFase("resumen"); }
+    catch (e) { setErr("No se pudo leer el archivo: " + segMsgError(e)); setFase("elegir"); }
+  }
+  const buenas = res ? res.filas.filter(f => !f.errores.length && f.it) : [];
+  const malas = res ? res.filas.filter(f => f.errores.length) : [];
+  async function guardar() {
+    setFase("guardando"); setErr("");
+    try {
+      const perfil = as === "pres" ? "presidencia" : esGab ? "gabinete" : as;
+      const filas = buenas.map(f => ({ proyecto_id: f.it.p.id, tipo: "avance", etapa: f.etapa, fecha: f.fecha, nota: f.nota || null, autor: f.quien + " (carga desde Excel, registrada por " + autor + ")", perfil }));
+      for (let i = 0; i < filas.length; i += 50) await fetcher.insertMany("seg_anotaciones", filas.slice(i, i + 50));
+      setN(filas.length); await recargar(); setFase("listo");
+    } catch (e) { setErr("Se interrumpió al guardar: " + segMsgError(e) + ". Es posible que algunas filas ya se hayan guardado: revisa el historial antes de volver a cargar el archivo (las ya registradas se omiten)."); setFase("resumen"); }
+  }
+  return (
+    <Hoja titulo="Cargar actualizaciones desde Excel" onClose={() => setHoja(null)}>
+      {fase === "elegir" && <>
+        <p className="meta">Sirve el Excel que baja el panel con «Descargar Excel» una vez que se llenaron las columnas «NUEVA ETAPA», «FECHA», «NOTA» y «QUIÉN ACTUALIZA». Cada proyecto se busca por su código y solo se leen las filas que tengan algo escrito en esas columnas. Antes de guardar verás un resumen.{!esGab && <> Solo se aceptan proyectos de tu región.</>}</p>
+        <div className="fld"><label htmlFor="seg-fileact" className="dropzone"><b>📂 Elegir el archivo Excel</b><small>.xlsx · el que descargaste del panel y llenaste</small></label><input type="file" id="seg-fileact" className="sr-only" accept=".xlsx,.xls" onChange={e => leer(e.target.files[0])} /></div>
+      </>}
+      {fase === "leyendo" && <p>Leyendo el archivo…</p>}
+      {fase === "resumen" && res && <>
+        {res.sinFormato ? <p className="err" role="alert">Este archivo no tiene el formato esperado: no encontré las columnas «Código» y «NUEVA ETAPA (llenar)». Debe ser el Excel que se descarga del panel, sin cambiar los títulos de las columnas.</p>
+          : res.filas.length === 0 ? <p className="err" role="alert">El archivo se leyó, pero ninguna fila tiene datos en «NUEVA ETAPA», «FECHA», «NOTA» o «QUIÉN ACTUALIZA». No hay nada que guardar.</p>
+          : <>
+            <div className="kpis">
+              <div className="kpi"><b>{buenas.length}</b><span>se guardarán</span></div>
+              <div className="kpi"><b>{malas.length}</b><span>con problemas (no se guardan)</span></div>
+            </div>
+            {malas.length > 0 && <><h3>Filas con problemas</h3><div className="tw"><table><thead><tr><th>Hoja · fila</th><th>Código</th><th>Problema</th></tr></thead><tbody>
+              {malas.map((f, i) => <tr key={i}><td>{f.hoja} · {f.fila}</td><td>{f.codigo || "—"}</td><td>{f.errores.join("; ")}</td></tr>)}</tbody></table></div></>}
+            {buenas.length > 0 && <><h3>Se guardarán estas actualizaciones</h3><div className="tw"><table><thead><tr><th>Comuna</th><th>Proyecto</th><th>Hoy</th><th>Nueva etapa</th><th>Fecha</th><th>Nota</th><th>Quién</th></tr></thead><tbody>
+              {buenas.map((f, i) => <tr key={i}><td>{f.it.p.comuna}</td><td>{f.it.p.nombre}<div className="meta">{f.codigo}{f.avisos.length ? " · Aviso: " + f.avisos.join("; ") : ""}</div></td><td>{f.it.cur ? SEG_ETAPAS[SEG_ETAPA_IDX[f.it.cur.etapa]].n : "Sin información"}</td><td><b>{SEG_ETAPAS[SEG_ETAPA_IDX[f.etapa]].n}</b></td><td>{fmtFecha(f.fecha)}</td><td>{f.nota || "—"}</td><td>{f.quien}</td></tr>)}</tbody></table></div></>}
+          </>}
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="actions">
+          {buenas.length > 0 && <button type="button" className="btn main" onClick={guardar}>Guardar {buenas.length} actualizaciones</button>}
+          <button type="button" className="btn" onClick={() => { setRes(null); setFase("elegir"); }}>Elegir otro archivo</button>
+          <button type="button" className="btn" onClick={() => setHoja(null)}>Cancelar</button>
+        </div>
+      </>}
+      {fase === "guardando" && <p>Guardando… no cierres esta ventana.</p>}
+      {fase === "listo" && <><p><b>Listo: se guardaron {n} actualizaciones.</b> Cada una quedó en el historial del proyecto con el nombre de quien la hizo.</p><div className="actions"><button type="button" className="btn main" onClick={() => setHoja(null)}>Cerrar</button></div></>}
+      {err && fase === "elegir" && <p className="err" role="alert">{err}</p>}
+    </Hoja>
+  );
+}
+
 function HojaCarga({ ctx }) {
   const { datos, esGab, as, autor, fetcher, labelReg, recargar, setHoja } = ctx;
     const [fase, setFase] = useState("elegir"); // elegir | leyendo | resumen | guardando | listo
@@ -3083,11 +3202,11 @@ async function segDescargarExcel(items, regionesIds, labelReg, nombreBase) {
   }
   const ins = XLSX.utils.aoa_to_sheet([
     ["Cómo usar este archivo"],
-    ["1. Cada hoja es una región. Las columnas A a P son lo que está hoy en el panel: no las modifiques."],
-    ["2. Las columnas Q a T (con «llenar») son para que el equipo anote la actualización de cada proyecto."],
+    ["1. Cada hoja es una región. Las columnas con los datos actuales del panel no se modifican."],
+    ["2. Las cuatro columnas con «llenar» (NUEVA ETAPA, FECHA, NOTA y QUIÉN ACTUALIZA, al final de cada fila) son para anotar la actualización de cada proyecto. Se llenan solo en los proyectos que cambiaron."],
     ["3. Etapas posibles para «NUEVA ETAPA»: " + SEG_ETAPAS.map(e => e.n).join(", ") + "."],
-    ["   La hoja «Nacional» (si está) reúne todos los proyectos de todas las regiones, con una columna Región al inicio: en ella las columnas a llenar quedan una letra más a la derecha (R a U)."],
-    ["4. El panel NO lee este archivo: quien tenga a cargo la región debe ingresar las actualizaciones en el panel (Actualizar Estado del Proyecto)."],
+    ["   La hoja «Nacional» (si está) reúne todos los proyectos de todas las regiones, con una columna Región al inicio."],
+    ["4. Cuando termines de llenar las columnas, sube este mismo archivo al panel con «Cargar actualizaciones desde Excel» (en la vista de tu región). Completa siempre «QUIÉN ACTUALIZA» y no cambies los títulos de las columnas ni el código. Antes de guardar, el panel te muestra un resumen y te avisa de las filas con problemas."],
     ["Descargado el " + fmtFecha(segHoy()) + "."],
   ]);
   ins["!cols"] = [{ wch: 110 }];
@@ -3497,6 +3616,7 @@ function SeguimientoInner() {
         {!simple && <div className="actions" style={{ marginBottom: 18, gap: 6 }}>
           <MenuH etiqueta="⚙ Más herramientas">
             <button type="button" className="btn" onClick={() => setHoja({ tipo: "agregar" })}>＋ Agregar un proyecto a mano</button>
+            <button type="button" className="btn" onClick={() => setHoja({ tipo: "actualizaciones" })}>Cargar actualizaciones desde Excel</button>
             {esGab && <button type="button" className="btn" onClick={() => setHoja({ tipo: "cd" })}>Marcar proyectos Chile Despega</button>}
             <button type="button" className="btn" onClick={() => setHoja({ tipo: "limpieza" })}>Limpiar con Resumen financiero</button>
             {retirados.length > 0 && <button type="button" className="btn" onClick={() => { setDrill("__ret"); setFlt("ret"); }}>Ver retirados ({retirados.length})</button>}
@@ -3874,6 +3994,7 @@ function SeguimientoInner() {
         {region !== "__ret" && (
           <div className="actions" style={{ marginBottom: 12 }}>
             {!simple && <button type="button" className="btn" onClick={() => descargar([region], "proyectos_seguimiento_" + region)}>Descargar Excel de la región</button>}
+            {!simple && <button type="button" className="btn" onClick={() => setHoja({ tipo: "actualizaciones" })}>⤒ Cargar actualizaciones desde Excel</button>}
             {!simple && <MenuH etiqueta="⚙ Más herramientas">
               <button type="button" className="btn" onClick={() => setHoja({ tipo: "agregar", region })}>＋ Agregar un proyecto a mano</button>
               <button type="button" className="btn" onClick={() => setHoja({ tipo: "carga" })}>Cargar proyectos desde Excel</button>
@@ -3917,7 +4038,7 @@ function SeguimientoInner() {
     );
   };
 
-  const ctx = { datos, esGab, as, autor, fetcher, labelReg, recargar, setHoja, mostrarToast, nuevaAnotacion, patchAn, patchPr, guardarDet, quitarDet, guardarAdj, patchPrVarios };
+  const ctx = { items, datos, esGab, as, autor, fetcher, labelReg, recargar, setHoja, mostrarToast, nuevaAnotacion, patchAn, patchPr, guardarDet, quitarDet, guardarAdj, patchPrVarios };
   const hojaItem = hoja && hoja.id != null ? items.find(x => x.p.id === hoja.id) : null;
 
   return (
@@ -3945,6 +4066,7 @@ function SeguimientoInner() {
       {hoja && hoja.tipo === "agregar" && <HojaAgregar ctx={ctx} regionInicial={hoja.region} />}
       {hoja && hoja.tipo === "editar" && <HojaEditar ctx={ctx} id={hoja.id} />}
       {hoja && hoja.tipo === "carga" && <HojaCarga ctx={ctx} />}
+      {hoja && hoja.tipo === "actualizaciones" && <HojaActualizaciones ctx={ctx} />}
       {hoja && hoja.tipo === "detalle" && hojaItem && <HojaDetalle ctx={ctx} it={hojaItem} />}
       {hoja && hoja.tipo === "cd" && <HojaCD ctx={ctx} />}
       {hoja && hoja.tipo === "lics" && <HojaLics ctx={ctx} titulo={hoja.titulo} items={items.filter(x => (hoja.ids || []).includes(x.p.id))} />}

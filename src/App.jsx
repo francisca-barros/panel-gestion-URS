@@ -2660,6 +2660,24 @@ function HojaActualizaciones({ ctx }) {
   );
 }
 
+// Cortes semanales: los viernes a las 14:00. Devuelve los últimos n (del más reciente al más antiguo) que ya ocurrieron.
+function segCortesViernes(n = 8, ahora = new Date()) {
+  const d = new Date(ahora.getTime()); d.setHours(14, 0, 0, 0);
+  while (d.getDay() !== 5 || d.getTime() > ahora.getTime()) d.setDate(d.getDate() - 1);
+  const out = []; for (let i = 0; i < n; i++) { out.push(new Date(d.getTime())); d.setDate(d.getDate() - 7); }
+  return out;
+}
+// Etapa (índice) que tenía el proyecto en el momento del corte, según la última anotación de avance registrada hasta entonces
+function segEtapaAl(it, corte) {
+  let k = -1;
+  for (const a of it.hist) {
+    if ((a.tipo || "avance") !== "avance" || a.anulada) continue;
+    const ts = a.creado_en ? Date.parse(a.creado_en) : Date.parse(String(a.fecha).slice(0, 10) + "T23:59:59");
+    if (Number.isFinite(ts) && ts <= corte.getTime()) k = SEG_ETAPA_IDX[a.etapa];
+  }
+  return k;
+}
+
 function HojaCarga({ ctx }) {
   const { datos, esGab, as, autor, fetcher, labelReg, recargar, setHoja } = ctx;
     const [fase, setFase] = useState("elegir"); // elegir | leyendo | resumen | guardando | listo
@@ -3281,6 +3299,7 @@ function SeguimientoInner() {
   const [laReg, setLaReg] = useState(""); const [laCom, setLaCom] = useState(""); const [laRonda, setLaRonda] = useState(""); const [laQ, setLaQ] = useState(""); const [laLim, setLaLim] = useState(40);
   const [cdReg, setCdReg] = useState(false); // vista de región: solo proyectos Chile Despega
   const [semTanda, setSemTanda] = useState("todas"); // todas | 1 | 2
+  const [semCorteSel, setSemCorteSel] = useState(""); // corte de referencia para la variación en licitación ("" = el de la semana anterior)
   const [semPreavs, setSemPreavs] = useState(true); // incluir los PREAVS en el semáforo (apagado = solo PMU y PMB)
   const [semReg, setSemReg] = useState(""); // región del semáforo por comuna
   const [semQ, setSemQ] = useState(""); // búsqueda de comuna en el semáforo
@@ -3508,7 +3527,11 @@ function SeguimientoInner() {
     const semR0 = new Set(baseS0.map(x => x.p.region_id));
     // En resolución = ya seleccionados por nosotros pero aún sin aprobación en el sistema (Asignado, En Resolución, En Oficio)
     const enRes = (p) => /^(asignado|en resolucion|en oficio)/.test(segNorm(p.estado_subdere || ""));
-    const nuevoAcc = () => ({ n: 0, m: 0, pa: 0, mpa: 0, rs: 0, mrs: 0, tr: 0, mtr: 0, ba: 0, mba: 0, lic: 0, mlic: 0, ph: 0, mph: 0, lh: 0, mlh: 0, ob: 0, mob: 0, sa: 0, idsLic: [], idsLh: [] });
+    const cortes = segCortesViernes(8);
+    const corteDef = (cortes[0].toDateString() === new Date().toDateString()) ? cortes[1] : cortes[0]; // el viernes del corte se compara con el corte anterior
+    const semCorte = (semCorteSel && cortes.find(c => c.toISOString() === semCorteSel)) || corteDef;
+    const fmtCorte = (c) => `viernes ${fmtFecha(c.getFullYear() + "-" + String(c.getMonth() + 1).padStart(2, "0") + "-" + String(c.getDate()).padStart(2, "0"))} 14:00`;
+    const nuevoAcc = () => ({ n: 0, m: 0, pa: 0, mpa: 0, rs: 0, mrs: 0, tr: 0, mtr: 0, ba: 0, mba: 0, lic: 0, mlic: 0, ph: 0, mph: 0, lh: 0, mlh: 0, ob: 0, mob: 0, sa: 0, lh0: 0, mlh0: 0, idsLic: [], idsLh: [] });
     const semAcum = (r, x) => {
       const m = monto(x), p = x.p;
       r.n++; r.m += m;
@@ -3525,11 +3548,13 @@ function SeguimientoInner() {
       if (tx && k <= 1) { r.ph++; r.mph += m; }
       if (k >= 2 && k <= 4) { r.lh++; r.mlh += m; r.idsLh.push(p.id); }
       if (k >= 5) { r.ob++; r.mob += m; }
+      // Estado en el corte de referencia (para la variación semanal de «En licitación»)
+      if (!p.solo_resumen) { const k0 = segEtapaAl(x, semCorte); if (k0 >= 2 && k0 <= 4) { r.lh0++; r.mlh0 += m; } }
     };
-    const semFin = (r) => { const pc = (v) => (r.m ? 100 * v / r.m : 0); return { ...r, ppa: pc(r.mpa), prs: pc(r.mrs), ptr: pc(r.mtr), pba: pc(r.mba), plic: pc(r.mlic), pph: pc(r.mph), plh: pc(r.mlh), pob: pc(r.mob), pge: r.mtr ? 100 * (r.mlh + r.mob) / r.mtr : 0 }; };
+    const semFin = (r) => { const pc = (v) => (r.m ? 100 * v / r.m : 0); return { ...r, ppa: pc(r.mpa), prs: pc(r.mrs), ptr: pc(r.mtr), pba: pc(r.mba), plic: pc(r.mlic), pph: pc(r.mph), plh: pc(r.mlh), plh0: pc(r.mlh0), pob: pc(r.mob), pge: r.mtr ? 100 * (r.mlh + r.mob) / r.mtr : 0 }; };
     const semAgrupar = (lista, keyFn, initFn) => { const g = {}; for (const x of lista) { const k = keyFn(x); if (!k) continue; if (!g[k]) g[k] = { key: k, ...initFn(x), ...nuevoAcc() }; semAcum(g[k], x); } return Object.values(g).map(semFin); };
     const semTotal = (lista) => semFin(lista.reduce((t, x) => { semAcum(t, x); return t; }, nuevoAcc()));
-    const SEM_VAL = { nom: (r) => r.nom, n: (r) => r.n, pa: (r) => r.ppa, tr: (r) => r.ptr, ba: (r) => r.pph, lh: (r) => r.plh, se: (r) => r.sa, lic: (r) => r.plic, ob: (r) => r.pob, ge: (r) => r.pge };
+    const SEM_VAL = { nom: (r) => r.nom, n: (r) => r.n, pa: (r) => r.ppa, tr: (r) => r.ptr, ba: (r) => r.pph, lh: (r) => r.plh, se: (r) => r.sa, lic: (r) => r.plic, ob: (r) => r.pob, ge: (r) => r.pge, dl: (r) => r.plh - r.plh0 };
     const semOrdenar = (rows) => rows.slice().sort((a, b) => {
       const f = SEM_VAL[semOrd.col] || SEM_VAL.ob; const va = f(a), vb = f(b);
       let c = typeof va === "string" ? va.localeCompare(vb, "es") : va - vb; if (semOrd.dir === "desc") c = -c;
@@ -3560,7 +3585,7 @@ function SeguimientoInner() {
       <tr key={r.key} className="sem-sd">
         <td>{pos}</td>
         <td className="sem-n">{r.nom}{!semReg && <small style={{ display: "block", fontWeight: 400 }}>{labelReg(r.reg)}</small>}</td>
-        <td colSpan={8} style={{ color: "var(--muted)" }}>sin dato</td>
+        <td colSpan={9} style={{ color: "var(--muted)" }}>sin dato</td>
       </tr>) : (
       <tr key={esTot ? "tot" : r.key} className={esTot ? "sem-tot" : ""}>
         <td>{pos}</td>
@@ -3575,6 +3600,11 @@ function SeguimientoInner() {
         {celSem(r.ob, r.mob, r.pob, true)}
         <td className="sem-gap" aria-hidden="true" />
         {r.tr > 0 ? celSem(r.lh + r.ob, r.mlh + r.mob, r.pge, true) : <td style={{ color: "var(--muted)" }} title="Sin proyectos transferidos: no se puede calcular">–</td>}
+        {(() => {
+          const d = r.plh - r.plh0, dn = r.lh - r.lh0, f1 = (v) => v.toLocaleString("es-CL", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+          const redondo = Math.round(d * 10) / 10, col = redondo > 0 ? "#1b5e20" : redondo < 0 ? "#8a1520" : "inherit";
+          return <td title={`Antes (${fmtCorte(semCorte)}): ${r.lh0} proyectos en licitación (${mm(r.mlh0)}). Hoy: ${r.lh} (${mm(r.mlh)}).`}><b style={{ color: col }}>{redondo > 0 ? "▲ +" : redondo < 0 ? "▼ " : ""}{f1(redondo)} pp</b><br /><small>{f1(r.plh0)}% → {f1(r.plh)}% · {dn > 0 ? "+" : ""}{dn} proy.</small></td>;
+        })()}
       </tr>));
     const semCabecera = (colNom, nomTit) => (
       <thead><tr><th>#</th><SemTh col="nom" title={nomTit}>{colNom}</SemTh>
@@ -3585,7 +3615,8 @@ function SeguimientoInner() {
         <SemTh col="lh" title="Estado actual «En licitación», más los adjudicados y contratados (se cuentan como licitación). Doble clic en una celda para ver el registro de licitación">En licitación</SemTh>
         <SemTh col="ob" title="Estado actual «En obras» o «En cierre»: obras iniciadas">En obras</SemTh>
         <th className="sem-gap" aria-hidden="true" />
-        <SemTh col="ge" title="Indicador de avance de gestión de las URS: proyectos «En licitación» (incluye adjudicados y contratados) más «En obras» (incluye cierre). % = ese monto sobre el monto Transferido (los que están desde «En preparación de bases» en adelante)">Avance de gestión<small style={{ display: "block", fontWeight: 400 }}>(licitación + obras) ÷ transferido</small></SemTh></tr></thead>);
+        <SemTh col="ge" title="Indicador de avance de gestión de las URS: proyectos «En licitación» (incluye adjudicados y contratados) más «En obras» (incluye cierre). % = ese monto sobre el monto Transferido (los que están desde «En preparación de bases» en adelante)">Avance de gestión<small style={{ display: "block", fontWeight: 400 }}>(licitación + obras) ÷ transferido</small></SemTh>
+        <SemTh col="dl" title={"Variación semanal de la columna «En licitación» (incluye adjudicados y contratados), en puntos porcentuales del monto total: % de hoy menos % que tenía el proyecto en el corte de referencia (" + fmtCorte(semCorte) + "). Se reconstruye con las anotaciones de las URS registradas hasta ese momento."}>Variación en licitación<small style={{ display: "block", fontWeight: 400 }}>vs. {fmtCorte(semCorte)}</small></SemTh></tr></thead>);
     const conSem = esGab && (verSem || simple); const sNum = { sem: 2, av: conSem ? 3 : 2, et: conSem ? 4 : 3 };
     // Lleva a la lista de la región del proyecto y se ubica en ese proyecto (lo resalta unos segundos)
     const irAProyecto = (p, cat) => {
@@ -3690,12 +3721,14 @@ function SeguimientoInner() {
         </section>
         {esGab && (verSem || simple) && <section id="seg-semaforo" className="gsec gsec-sem" aria-labelledby="gs-sem">
           <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>{simple ? "Semáforo PREAVS" : "Semáforo Chile Despega"} · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}{semPreavs || (as === "pres" && pv) ? "" : " · solo PMU y PMB"}</h2>
-          <p className="solo-print meta">Datos al {fmtFecha(new Date().toISOString().slice(0, 10))} · Fuente: Panel de Gestión URS, SUBDERE.</p>
+          <p className="solo-print meta">Datos al {fmtFecha(new Date().toISOString().slice(0, 10))} · Variación en licitación respecto del corte del {fmtCorte(semCorte)} · Fuente: Panel de Gestión URS, SUBDERE.</p>
           <p className="no-print"><button type="button" className="btn" onClick={descargarInformeSem}>⤓ Descargar informe (PDF)</button> <span className="meta">Se abre la ventana de impresión: elige «Guardar como PDF».</span></p>
           <div className="chips no-print" role="group" aria-label="Tanda" style={{ marginBottom: 8 }}>
             {[["todas", "Ambas tandas"], ["1", "1ª tanda"], ["2", "2ª tanda"]].map(([k, l]) => <button key={k} type="button" className="chip" aria-pressed={semTanda === k} onClick={() => setSemTanda(k)}>{l}</button>)}
             {!(as === "pres" && pv) && <button type="button" className="chip" aria-pressed={semPreavs} style={{ marginLeft: 12 }} title={semPreavs ? "Incluidos: PMU + PMB + PREAVS. Toca para ver solo PMU y PMB" : "Excluidos: solo PMU y PMB. Toca para incluir los PREAVS"} onClick={() => setSemPreavs(v => !v)}>{semPreavs ? "✔ Incluye PREAVS" : "Sin PREAVS (solo PMU y PMB)"}{nPreavsSem > 0 ? ` · ${nPreavsSem}` : ""}</button>}
           </div>
+          <p className="no-print meta" style={{ margin: "0 0 8px" }}><label htmlFor="seg-corte">Variación en licitación: comparar con el corte del </label>
+            <select id="seg-corte" value={semCorte.toISOString()} onChange={e => setSemCorteSel(e.target.value)}>{cortes.map(c => <option key={c.toISOString()} value={c.toISOString()}>{fmtCorte(c)}{c.getTime() === corteDef.getTime() ? " (semana anterior)" : ""}</option>)}</select></p>
           {semTanda === "todas" && nTanda["0"] > 0 && <p className="meta">{nTanda["0"]} proyecto{nTanda["0"] === 1 ? "" : "s"} Chile Despega sin tanda identificada (solo se cuentan en «Ambas tandas»).</p>}
           <p className="meta">Se calcula en vivo con lo que registran las URS (hoy {new Date().toLocaleDateString("es-CL")}, {new Date().toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}). Cada celda muestra el N° de proyectos y, abajo, el monto y el % del monto total. Haz clic en un encabezado para ordenar (por defecto, obras iniciadas). Doble clic en «Licitado» abre el registro de licitación.</p>
           {semRows.length === 0 ? <div className="empty">Todavía no hay proyectos marcados como Chile Despega.</div> : (

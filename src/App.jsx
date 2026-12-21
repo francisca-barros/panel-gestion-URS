@@ -1444,11 +1444,12 @@ function makeSupabaseFetcher(url, key) {
     }
     return todo;
   }
-  async function insertMany(table, rows) {
+  async function insertMany(table, rows, devolver = false) {
     const res = await fetch(`${base}/rest/v1/${table}`, {
-      method: "POST", headers: { ...headers, Prefer: "return=minimal" }, body: JSON.stringify(rows),
+      method: "POST", headers: { ...headers, Prefer: devolver ? "return=representation" : "return=minimal" }, body: JSON.stringify(rows),
     });
     if (!res.ok) throw new Error(`${table}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    if (devolver) return res.json();
   }
 
   async function insertRow(table, row) {
@@ -2691,6 +2692,7 @@ function HojaCarga({ ctx }) {
     const [modo, setModo] = useState(esGab ? "agregar" : "ambos"); // gabinete: por defecto SOLO agrega proyectos nuevos y no toca los existentes
     const [cdAgregar, setCdAgregar] = useState(false);
     const [incNoT, setIncNoT] = useState(esGab); // incluir los asignados que aún no están transferidos
+    const [iniTram, setIniTram] = useState(true); // los proyectos nuevos aún no transferidos parten anotados en «En trámite»
     const [incGir, setIncGir] = useState(true); // incluir los «100% Girado» de cualquier año
     async function leer(file) {
       if (!file) return;
@@ -2723,6 +2725,9 @@ function HojaCarga({ ctx }) {
     const aplicaAct = modo !== "agregar";
     const rr = res ? { ...res, actualizar: aplicaAct ? res.actualizar : [], reintegrar: aplicaAct ? res.reintegrar : [], promover: aplicaAct ? res.promover : [], marcar: aplicaAct ? res.marcar : [] } : null;
     const recsG = res ? res.recs.filter(r => modo !== "actualizar" || (cdAgregar && r.chile_despega)) : [];
+    // Aún sin transferencia según el estado de SUBDERE en línea (mismo criterio del semáforo)
+    const sinTransf = (r) => !r.solo_resumen && !/^(con giro por anticipo|en ejecucion|100% girado|en proceso de cierre)/.test(segNorm(r.estado_subdere || ""));
+    const nIniTram = esGab && iniTram ? recsG.filter(sinTransf).length : 0;
     const nAct = rr && rr.actualizar ? rr.actualizar.length : 0;
     // Vista previa de lo que se modificaría en proyectos que ya existen (antes → después)
     const vp = [];
@@ -2746,8 +2751,14 @@ function HojaCarga({ ctx }) {
         const LOTE = 300;
         let n = 0;
         for (let i = 0; i < recsG.length; i += LOTE) {
-          await fetcher.insertMany("seg_proyectos", recsG.slice(i, i + LOTE));
-          n += Math.min(LOTE, recsG.length - i); setNGuardados(n);
+          const lote = recsG.slice(i, i + LOTE);
+          const quiereTram = esGab && iniTram;
+          const filas = await fetcher.insertMany("seg_proyectos", lote, quiereTram);
+          if (quiereTram && Array.isArray(filas)) {
+            const ids = filas.filter(f => sinTransf(f)).map(f => f.id);
+            for (let j = 0; j < ids.length; j += 150) await fetcher.insertMany("seg_anotaciones", ids.slice(j, j + 150).map(id => ({ proyecto_id: id, tipo: "avance", etapa: "tramite", fecha: segHoy(), nota: "Ingreso al panel: aún sin transferencia de recursos", autor: "Carga desde Excel (" + autor + ")", perfil: "gabinete" })));
+          }
+          n += lote.length; setNGuardados(n);
         }
         for (const x of (rr.actualizar || [])) await fetcher.updateRow("seg_proyectos", x.id, x.patch);
         const rein = rr.reintegrar || [];
@@ -2773,6 +2784,7 @@ function HojaCarga({ ctx }) {
             <textarea id="seg-cdl" style={{ minHeight: 90 }} value={cdTxt} onChange={e => setCdTxt(e.target.value)} placeholder="Pega aquí los códigos Chile Despega, uno por línea" />
             <p className="meta">Los proyectos de esta lista entran aunque estén en «100% Girado» o aún sin aprobar (estos últimos entran igual con seguimiento detallado: las URS los ven y los actualizan), quedan marcados como Chile Despega y los que ya estaban cargados también se marcan. Pega la lista ANTES de elegir el archivo.</p></div></details>}
           <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "8px 0" }}><input type="checkbox" checked={incGir} onChange={e => setIncGir(e.target.checked)} /> Incluir los proyectos «100% Girado» de cualquier año (recursos ya transferidos; no significa que la obra esté terminada)</label>
+          {esGab && <label style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "8px 0" }}><input type="checkbox" checked={iniTram} onChange={e => setIniTram(e.target.checked)} style={{ marginTop: 5 }} /> <span>Dejar los proyectos nuevos <b>aún no transferidos</b> anotados en la etapa <b>«En trámite»</b> (con la fecha de hoy). Si lo desmarcas, entran como «Sin información», que el semáforo también cuenta como En trámite.</span></label>}
           {esGab && <label style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "8px 0" }}><input type="checkbox" checked={incNoT} onChange={e => setIncNoT(e.target.checked)} style={{ marginTop: 5 }} /> <span>Incluir también los <b>asignados que aún no están transferidos</b> (En Resolución, Elegible, Asignado, etc.). Entran en «En trámite» y se van actualizando al volver a cargar el archivo. Nunca entran los de ronda «Eliminado» ni los cerrados o sin efecto.</span></label>}
         </>}
         {fase === "leyendo" && <p>Leyendo el archivo… puede tardar unos segundos.</p>}
@@ -2785,7 +2797,7 @@ function HojaCarga({ ctx }) {
             {modo === "actualizar" && res.nCD > 0 && <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}><input type="checkbox" checked={cdAgregar} onChange={e => setCdAgregar(e.target.checked)} /> Agregar también los de la lista Chile Despega que falten en el panel ({res.recs.filter(r => r.chile_despega).length})</label>}
           </div>}
           <div className="kpis">
-            <div className="kpi"><b>{recsG.length}</b><span>proyectos nuevos que entran</span></div>
+            <div className="kpi"><b>{recsG.length}</b><span>proyectos nuevos que entran{nIniTram > 0 ? ` (${nIniTram} quedarán en «En trámite»)` : ""}</span></div>
             {modo === "actualizar" && res.recs.length - recsG.length > 0 && <div className="kpi"><b>{res.recs.length - recsG.length}</b><span>proyectos nuevos del archivo que NO se agregan</span></div>}
             {nAct > 0 && <div className="kpi"><b>{nAct}</b><span>ya estaban y se actualizan (estado, fecha de aprobación o monto vacío)</span></div>}
             {(rr.reintegrar || []).length > 0 && <div className="kpi"><b>{rr.reintegrar.length}</b><span>estaban retirados y se reintegran</span></div>}

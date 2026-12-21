@@ -2173,7 +2173,7 @@ function segRondaEtq(p) {
   const raw = (p.ronda_asignacion || "").trim(), r = segNorm(raw);
   if (!r || r.startsWith("anterior") || r === "eliminado" || r.includes("chile despega")) return null;
   if (r.startsWith("1")) return "1° Asignación"; if (r.startsWith("2")) return "2° Asignación";
-  if (r.includes("catastrofe")) return "Catástrofe lluvias 2026"; if (r.includes("traspaso gore")) return "Traspaso GORE Araucanía";
+  if (r.includes("catastrofe")) return "Catástrofe lluvias 2026"; if (r.includes("traspaso gore")) return raw;
   return raw;
 }
 function segRondaNombre(raw) {

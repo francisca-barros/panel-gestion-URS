@@ -1726,7 +1726,10 @@ const SEG_ETAPA_IDX = Object.fromEntries(SEG_ETAPAS.map((e, i) => [e.id, i]));
 const SEG_PROGRAMAS_MANUAL = ["PMU", "PMU Catastrofe", "PMU Tradicional (IRAL)", "PMB", "PMB Catastrofe", "PMB Tradicional (IRAL)", "PTRAC", "FRC", "PRBIPE", "PREAVS"];
 const SEG_LINEA = { "Tradicional": "PMU IRAL", "PMB Tradicional": "PMB IRAL", "Fondo Recuperación de Ciudades": "FRC" };
 const SEG_ESTADOS_ALCANCE = ["aprobado", "con anticipo solicitado", "con giro por anticipo", "en ejecucion", "en proceso de cierre"];
-const SEG_DIAS_DESACTUALIZADO = 10; // plazo definido por Fran (01-12-2026; antes 30 días)
+const SEG_DIAS_DESACTUALIZADO = 10; // plazo general definido por Fran (01-12-2026; antes 30 días)
+// Plazos por etapa (21-12-2026): en trámite 15 días; en licitación 25; en obras y en cierre 30; las demás etapas 10
+const SEG_DIAS_POR_ETAPA = { tramite: 15, licitacion: 25, obras: 30, cierre: 30 };
+const segUmbralEtapa = (etapa) => SEG_DIAS_POR_ETAPA[etapa] || SEG_DIAS_DESACTUALIZADO;
 const SEG_ESTADO_LABEL = { sin: "Sin información", vie: "Desactualizado", ok: "Actualizado" };
 
 const segHoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -3351,7 +3354,7 @@ function SeguimientoInner() {
       const hist = (por[p.id] || []).slice().sort((x, y) => String(x.creado_en).localeCompare(String(y.creado_en)) || x.id - y.id);
       let cur = null;
       for (const a of hist) if ((a.tipo || "avance") === "avance" && !a.anulada) cur = a;
-      const est = !cur ? "sin" : (segDias(cur.fecha) > SEG_DIAS_DESACTUALIZADO ? "vie" : "ok");
+      const est = !cur ? "sin" : (segDias(cur.fecha) > segUmbralEtapa(cur.etapa) ? "vie" : "ok");
       const retiro = p.activo === false ? hist.filter(a => a.tipo === "retiro" && !a.anulada).pop() || null : null;
       return { p, hist, cur, est, retiro, activo: p.activo !== false, lic, con, ep, det: segResumenDetalle(p, lic, con, ep) };
     }).filter(x => as !== "pres" || !pv || (pv === "preavs") === (segGrupoProg(x.p) === "PREAVS")); // Presidencia: PREAVS u OTROS (todo lo que no es PREAVS)
@@ -3635,7 +3638,7 @@ function SeguimientoInner() {
           return <p className="meta" style={{ marginTop: 0 }}>Hoy es {fmtFecha(new Date().toISOString().slice(0, 10))}. Última anotación de las URS: {ultAn ? fmtFecha(ultAn) : "sin anotaciones"}.{ultPr ? ` Último proyecto agregado al panel: ${fmtFecha(ultPr.slice(0, 10))}.` : ""} El estado SUBDERE y los montos vienen del último Excel que se cargó.</p>;
         })()}
         <div className="kpis">
-          {[["todos", T.t, "proyectos en seguimiento"], ["ok", T.ok, `actualizados (en los últimos ${SEG_DIAS_DESACTUALIZADO} días)`], ["vie", T.vie, `desactualizados (más de ${SEG_DIAS_DESACTUALIZADO} días sin anotar)`], ["sin", T.sin, "sin información (nunca anotados)"]].map(([k, n, t]) => (
+          {[["todos", T.t, "proyectos en seguimiento"], ["ok", T.ok, "actualizados (dentro del plazo de su etapa)"], ["vie", T.vie, "desactualizados (pasado el plazo de su etapa)"], ["sin", T.sin, "sin información (nunca anotados)"]].map(([k, n, t]) => (
             <button key={k} type="button" className="kpi" aria-pressed={listaAct === k} title="Ver la lista de estos proyectos" onClick={() => abrirLista(k)}><b>{n}</b><span>{t}</span><small>{listaAct === k ? "Ocultar lista ▲" : "Ver lista ▼"}</small></button>
           ))}
         </div>
@@ -3656,8 +3659,8 @@ function SeguimientoInner() {
         <details className="glosario" style={{ margin: "0 0 14px" }}>
           <summary style={{ cursor: "pointer", fontWeight: 700 }}>¿Qué significa cada término?</summary>
           <dl>
-            <dt>Actualizado</dt><dd>El proyecto tiene una anotación de las URS o del gabinete en los últimos {SEG_DIAS_DESACTUALIZADO} días.</dd>
-            <dt>Desactualizado</dt><dd>Su última anotación tiene más de {SEG_DIAS_DESACTUALIZADO} días.</dd>
+            <dt>Actualizado</dt><dd>La última anotación está dentro del plazo de su etapa.</dd>
+            <dt>Desactualizado</dt><dd>La última anotación superó el plazo de su etapa: En trámite 15 días; En licitación 25; En obras y En cierre 30; las demás etapas (preparación de bases, adjudicado, contratado) 10.</dd>
             <dt>Sin información</dt><dd>Está en seguimiento pero nadie lo ha anotado nunca. El semáforo lo cuenta «En trámite».</dd>
             <dt>Por aprobar</dt><dd>Proyecto cargado que aún no se aprueba; se ve en el resumen pero las URS no lo actualizan hasta que se apruebe.</dd>
             <dt>Transferido (semáforo)</dt><dd>Etapa URS desde «En preparación de bases» en adelante, o estado SUBDERE en línea Con Giro por Anticipo, En Ejecución, 100% Girado o En Proceso de Cierre.</dd>
@@ -4021,7 +4024,7 @@ function SeguimientoInner() {
         {region !== "__ret" && <div className="kpis">
           <div className="kpi"><b>{act.length}</b><span>proyectos en seguimiento</span></div>
           <div className="kpi"><b>{cnt.sin}</b><span>sin información</span></div>
-          <div className="kpi"><b>{cnt.vie}</b><span>desactualizados (más de {SEG_DIAS_DESACTUALIZADO} días)</span></div>
+          <div className="kpi"><b>{cnt.vie}</b><span>desactualizados (pasado el plazo de su etapa)</span></div>
           <div className="kpi"><b>{cnt.ok}</b><span>actualizados</span></div>
         </div>}
         {region !== "__ret" && (
@@ -4089,7 +4092,7 @@ function SeguimientoInner() {
         )}
         {error && <p className="meta" style={{ color: "var(--alert)", fontWeight: 700 }}>No se pudo actualizar: {error}</p>}
         {!asValido ? Puerta() : (as === "pres" && !pv ? PuertaPres() : (esGab && !drill ? Resumen() : Lista()))}
-        <p className="foot">Fuente de los proyectos: listado de SUBDERE en línea. Las etapas las anotan los jefes URS y el gabinete; no reemplazan a SUBDERE en línea. «Desactualizado» = más de {SEG_DIAS_DESACTUALIZADO} días sin anotar avance.</p>
+        <p className="foot">Fuente de los proyectos: listado de SUBDERE en línea. Las etapas las anotan los jefes URS y el gabinete; no reemplazan a SUBDERE en línea. «Desactualizado» = pasado el plazo sin anotar avance: En trámite 15 días, En licitación 25, En obras y En cierre 30, las demás etapas 10.</p>
       </div>
       {hoja && hoja.tipo === "actualizar" && hojaItem && <HojaActualizar ctx={ctx} it={hojaItem} foco={hoja.foco} />}
       {hoja && hoja.tipo === "retiro" && hojaItem && <HojaRetiro ctx={ctx} it={hojaItem} />}

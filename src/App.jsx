@@ -1721,6 +1721,7 @@ const SEG_ETAPAS = [
   { id: "contratado", n: "Contratado", s: "Garantías pedidas y contrato firmado" },
   { id: "obras", n: "En obras", s: "Contrato registrado en SUBDERE en línea (obra en EJECUCIÓN)" },
   { id: "cierre", n: "En cierre", s: "Cierre solicitado o en trámite (guías C·1 y C·2)" },
+  { id: "finalizado", n: "Finalizado", s: "Proyecto terminado y cerrado. Ya no requiere seguimiento" },
 ];
 const SEG_ETAPA_IDX = Object.fromEntries(SEG_ETAPAS.map((e, i) => [e.id, i]));
 // Programas que se pueden elegir al agregar un proyecto a mano (lista cerrada, en este orden)
@@ -1730,7 +1731,7 @@ const SEG_ESTADOS_ALCANCE = ["aprobado", "con anticipo solicitado", "con giro po
 const SEG_DIAS_DESACTUALIZADO = 10; // plazo general definido por Fran (01-12-2026; antes 30 días)
 // Plazos por etapa (21-12-2026): en trámite 15 días; en licitación 25; en obras y en cierre 30; las demás etapas 10
 const SEG_DIAS_POR_ETAPA = { tramite: 15, licitacion: 25, obras: 30, cierre: 30 };
-const segUmbralEtapa = (etapa) => SEG_DIAS_POR_ETAPA[etapa] || SEG_DIAS_DESACTUALIZADO;
+const segUmbralEtapa = (etapa) => etapa === "finalizado" ? Infinity : (SEG_DIAS_POR_ETAPA[etapa] || SEG_DIAS_DESACTUALIZADO); // un proyecto finalizado nunca alerta
 const SEG_ESTADO_LABEL = { sin: "Sin información", vie: "Desactualizado", ok: "Actualizado" };
 
 const segHoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -3139,7 +3140,7 @@ function SecEp({ ctx, it }) {
 
 function HojaDetalle({ ctx, it }) {
   const etapa = it.cur ? it.cur.etapa : "licitacion";
-  const [sec, setSec] = useState({ bases: "lic", licitacion: "lic", adjudicado: "adj", contratado: "con", obras: "ep", cierre: "ep" }[etapa] || "lic");
+  const [sec, setSec] = useState({ bases: "lic", licitacion: "lic", adjudicado: "adj", contratado: "con", obras: "ep", cierre: "ep", finalizado: "ep" }[etapa] || "lic");
   const secciones = [["lic", "1. En licitación"], ["adj", "2. Adjudicado"], ["con", "3. Contratado"], ["ep", "4. En obras"]];
   return (
     <Hoja titulo="Detalle del proyecto" onClose={() => ctx.setHoja(null)}>
@@ -3550,7 +3551,7 @@ function SeguimientoInner() {
     const semAcum = (r, x) => {
       const m = monto(x), p = x.p;
       r.n++; r.m += m;
-      const k = (!p.solo_resumen && x.cur) ? SEG_ETAPA_IDX[x.cur.etapa] : -1; // 0 = En trámite, 1 = prep. bases, 2-4 = licitación/adjudicado/contratado, 5-6 = obras/cierre
+      const k = (!p.solo_resumen && x.cur) ? SEG_ETAPA_IDX[x.cur.etapa] : -1; // 0 = En trámite, 1 = prep. bases, 2-4 = licitación/adjudicado/contratado, 5-7 = obras/cierre/finalizado
       const sinEst = !p.solo_resumen && x.est === "sin"; // aprobado que las URS nunca han anotado: para el semáforo se asume en trámite
       // Regla 15-12-2026: transferido = etapa URS desde «En preparación de bases» O estado SUBDERE en línea Con Giro por Anticipo, En Ejecución, 100% Girado o En Proceso de Cierre
       const tx = k >= 1 || (!p.solo_resumen && /^(con giro por anticipo|en ejecucion|100% girado|en proceso de cierre)/.test(segNorm(p.estado_subdere || "")));
@@ -3628,9 +3629,9 @@ function SeguimientoInner() {
         <SemTh col="tr" title="Proyectos transferidos: con etapa desde «En preparación de bases» en adelante, o con estado SUBDERE en línea Con Giro por Anticipo, En Ejecución, 100% Girado o En Proceso de Cierre (si no tienen etapa anotada se cuentan en «preparación de bases»). Es la suma de las tres columnas siguientes (bases + licitación + obras)">Transferido</SemTh>
         <SemTh col="ba" title="Aprobados cuyo estado actual, anotado por las URS, es «En preparación de bases»">En preparación de bases</SemTh>
         <SemTh col="lh" title="Estado actual «En licitación», más los adjudicados y contratados (se cuentan como licitación). Doble clic en una celda para ver el registro de licitación">En licitación</SemTh>
-        <SemTh col="ob" title="Estado actual «En obras» o «En cierre»: obras iniciadas">En obras</SemTh>
+        <SemTh col="ob" title="Estado actual «En obras», «En cierre» o «Finalizado»: obras iniciadas o terminadas">En obras</SemTh>
         <th className="sem-gap" aria-hidden="true" />
-        <SemTh col="ge" title="Indicador de avance de gestión de las URS: proyectos «En licitación» (incluye adjudicados y contratados) más «En obras» (incluye cierre). % = ese monto sobre el monto Transferido (los que están desde «En preparación de bases» en adelante)">Avance de gestión<small style={{ display: "block", fontWeight: 400 }}>(licitación + obras) ÷ transferido</small></SemTh>
+        <SemTh col="ge" title="Indicador de avance de gestión de las URS: proyectos «En licitación» (incluye adjudicados y contratados) más «En obras» (incluye cierre y finalizado). % = ese monto sobre el monto Transferido (los que están desde «En preparación de bases» en adelante)">Avance de gestión<small style={{ display: "block", fontWeight: 400 }}>(licitación + obras) ÷ transferido</small></SemTh>
         <SemTh col="dl" title={"Variación semanal de la columna «En licitación» (incluye adjudicados y contratados), en puntos porcentuales del monto total: % de hoy menos % que tenía el proyecto en el corte de referencia (" + fmtCorte(semCorte) + "). Se reconstruye con las anotaciones de las URS registradas hasta ese momento."}>Variación en licitación<small style={{ display: "block", fontWeight: 400 }}>vs. {fmtCorte(semCorte)}</small></SemTh></tr></thead>);
     const conSem = esGab && (verSem || simple); const sNum = { sem: 2, av: conSem ? 3 : 2, et: conSem ? 4 : 3 };
     // Lleva a la lista de la región del proyecto y se ubica en ese proyecto (lo resalta unos segundos)
@@ -3675,6 +3676,7 @@ function SeguimientoInner() {
             <dt>Desactualizado</dt><dd>La última anotación superó el plazo de su etapa: En trámite 15 días; En licitación 25; En obras y En cierre 30; las demás etapas (preparación de bases, adjudicado, contratado) 10.</dd>
             <dt>Sin información</dt><dd>Está en seguimiento pero nadie lo ha anotado nunca. El semáforo lo cuenta «En trámite».</dd>
             <dt>Por aprobar</dt><dd>Proyecto cargado que aún no se aprueba; se ve en el resumen pero las URS no lo actualizan hasta que se apruebe.</dd>
+            <dt>Finalizado</dt><dd>Proyecto terminado y cerrado. Nunca se marca como desactualizado. En el semáforo cuenta dentro de «En obras».</dd>
             <dt>Transferido (semáforo)</dt><dd>Etapa URS desde «En preparación de bases» en adelante, o estado SUBDERE en línea Con Giro por Anticipo, En Ejecución, 100% Girado o En Proceso de Cierre.</dd>
             <dt>En trámite (semáforo)</dt><dd>Todo lo que aún no cuenta como transferido.</dd>
             <dt>Avance de gestión</dt><dd>(Proyectos en licitación + en obras) dividido por los transferidos.</dd>

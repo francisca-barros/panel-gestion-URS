@@ -1725,7 +1725,7 @@ const SEG_ETAPAS = [
 ];
 const SEG_ETAPA_IDX = Object.fromEntries(SEG_ETAPAS.map((e, i) => [e.id, i]));
 // Programas que se pueden elegir al agregar un proyecto a mano (lista cerrada, en este orden)
-const SEG_PROGRAMAS_MANUAL = ["PMU", "PMU Catastrofe", "PMU Tradicional (IRAL)", "PMB", "PMB Catastrofe", "PMB Tradicional (IRAL)", "PTRAC", "FRC", "PRBIPE", "PREAVS"];
+const SEG_PROGRAMAS_MANUAL = ["PMU", "PMU Catastrofe", "PMU Tradicional (IRAL)", "PMB", "PMB Catastrofe", "PMB Tradicional (IRAL)", "PTRAC", "FRC", "PRBIPE", "PREAVS", "Modernización", "PTRAC FC"];
 const SEG_LINEA = { "Tradicional": "PMU IRAL", "PMB Tradicional": "PMB IRAL", "Fondo Recuperación de Ciudades": "FRC" };
 const SEG_ESTADOS_ALCANCE = ["aprobado", "con anticipo solicitado", "con giro por anticipo", "en ejecucion", "en proceso de cierre"];
 const SEG_DIAS_DESACTUALIZADO = 10; // plazo general definido por Fran (01-12-2026; antes 30 días)
@@ -1871,7 +1871,7 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
     if (!rid) { const rv = String(get("region", r) || "").trim(); rech(rv ? `región no reconocida: «${rv.slice(0, 60)}»` : "región vacía"); continue; }
     if (regionPermitida && rid !== regionPermitida) { st.otraRegion++; continue; }
     if (!codigo) { rech("sin código (agrégalo a mano para evitar duplicados)"); continue; }
-    if (codigosExistentes.has(codigo)) { if (codigosRetirados.has(codigo)) st.reintegrar.push(codigo); else if (codigosSoloRes.has(codigo) && !soloRes) st.promover.push({ codigo, estado: get("estado", r), fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); else { st.yaExistian++; st.existentes.push({ codigo, monto: (() => { const mm = parseInt(get("monto", r).replace(/[^\d]/g, ""), 10); return Number.isFinite(mm) && mm > 0 ? mm : null; })(), estado: col.estado != null ? get("estado", r) : null, fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); } continue; }
+    if (codigosExistentes.has(codigo)) { if (codigosRetirados.has(codigo)) st.reintegrar.push(codigo); else if (codigosSoloRes.has(codigo) && !soloRes) st.promover.push({ codigo, estado: get("estado", r), fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); else { st.yaExistian++; st.existentes.push({ codigo, ronda: col.ronda != null ? get("ronda", r) : "", monto: (() => { const mm = parseInt(get("monto", r).replace(/[^\d]/g, ""), 10); return Number.isFinite(mm) && mm > 0 ? mm : null; })(), estado: col.estado != null ? get("estado", r) : null, fecha: col.faprob != null ? segFechaISO(get("faprob", r)) : null }); } continue; }
     if (vistos.has(codigo)) { rech("código repetido dentro del archivo"); continue; }
     const comuna = segTitulo(get("comuna", r)), programaOrig = get("programa", r);
     // IRAL se reconoce por el código: la letra B (1-B-2026-71 o 11203260701-B). Solo reemplaza «PMU» / «PMB» a secas; otros programas no se tocan.
@@ -1881,6 +1881,7 @@ function segAnalizar(matriz, { regionPermitida, codigosExistentes, autor, codigo
         if (pn === "pmb" || (pn === "pmu" && /^\d{8,11}-B$/i.test(cb))) programa = "PMB Tradicional";
         else if (pn === "pmu") programa = "Tradicional";
       } }
+    { const pn = segNorm(programa); if (pn === "modernizacion") programa = "Modernización"; else if (pn === "ptrac_fc" || pn === "ptrac fc") programa = "PTRAC FC"; } // fondos concursables
     if (!comuna || !nombre || !programa) { rech("faltan datos (comuna, programa o nombre)"); continue; }
     vistos.add(codigo);
     if (enCD) { st.cdNuevos++; if (estNorm === "100% girado") st.cdGirado++; if (soloRes) st.cdSoloRes++; }
@@ -2169,7 +2170,7 @@ function segGrupoTransf(p) {
 const SEG_SEM_PESOS = { lic: 0.2, adj: 0.3, ob: 0.5 };
 function segTramo(v) { return v >= 90 ? ["e", "★"] : v >= 60 ? ["v", "✔"] : v >= 30 ? ["a", "▲"] : ["r", "✖"]; }
 // Grupos de programa para filtrar. PMU y PMB incluyen sus líneas (según definición de gabinete); IRAL cruza ambos (PMU Tradicional y PMB Tradicional)
-const SEG_GRUPOS_PROG = ["PMU", "PMB", "IRAL", "PTRAC", "FRC", "PREAVS", "PRBIPE", "Otros"];
+const SEG_GRUPOS_PROG = ["PMU", "PMB", "IRAL", "PTRAC", "FRC", "PREAVS", "PRBIPE", "Fondos concursables", "Otros"];
 // Etiqueta de la ronda de asignación (las rondas de Chile Despega ya tienen su propia etiqueta)
 function segRondaEtq(p) {
   const raw = (p.ronda_asignacion || "").trim(), r = segNorm(raw);
@@ -2191,6 +2192,7 @@ function segRondasDe(lista) {
 function segEsIRAL(p) { const pr = segNorm(p.programa || ""); return pr === "tradicional" || pr === "pmb tradicional" || pr.includes("iral"); }
 function segGrupoProg(p) { // grupo exclusivo (sin IRAL, que es transversal)
   const pr = segNorm(p.programa || ""), plan = segNorm(p.plan_listado || "");
+  if (pr === "modernizacion" || pr === "ptrac fc" || pr === "ptrac_fc") return "Fondos concursables";
   if (pr.includes("fondo recuperacion") || pr === "frc") return "FRC";
   if (pr.includes("tenencia responsable") || pr === "ptrac") return "PTRAC";
   if (plan === "preavs" || pr.includes("preavs")) return "PREAVS";
@@ -2736,8 +2738,10 @@ function HojaCarga({ ctx }) {
           const patch = {};
           if (x.estado && x.estado !== (p.estado_subdere || "")) patch.estado_subdere = x.estado;
           if (x.fecha && x.fecha !== String(p.fecha_aprobacion || "").slice(0, 10)) patch.fecha_aprobacion = x.fecha;
+          // Etiqueta de ronda de asignación: se cambia si el archivo trae una distinta, salvo en proyectos Chile Despega (esa ronda no se pisa)
+          if (x.ronda && x.ronda !== (p.ronda_asignacion || "") && !segNorm(p.ronda_asignacion || "").includes("chile despega") && segNorm(x.ronda) !== "eliminado") patch.ronda_asignacion = x.ronda;
           if (x.monto && !(Number(p.monto_subdere) > 0)) patch.monto_subdere = x.monto; // solo completa montos vacíos; nunca pisa un monto que ya existe
-          if (Object.keys(patch).length) r.actualizar.push({ id: p.id, patch, antes: { estado_subdere: p.estado_subdere || "", fecha_aprobacion: String(p.fecha_aprobacion || "").slice(0, 10) } });
+          if (Object.keys(patch).length) r.actualizar.push({ id: p.id, patch, antes: { estado_subdere: p.estado_subdere || "", fecha_aprobacion: String(p.fecha_aprobacion || "").slice(0, 10), ronda_asignacion: p.ronda_asignacion || "" } });
         }
         setRes(r); setFase("resumen");
       } catch (e) { setErr("No pude leer el archivo: " + (e.message || e) + ". Guárdalo como .xlsx o .csv y vuelve a intentar."); setFase("elegir"); }
@@ -2759,6 +2763,7 @@ function HojaCarga({ ctx }) {
       for (const x of (res.actualizar || [])) {
         if (x.patch.estado_subdere !== undefined) fila(x.id, `Estado SUBDERE: ${v(x.antes.estado_subdere)} → ${v(x.patch.estado_subdere)}`);
         if (x.patch.fecha_aprobacion !== undefined) fila(x.id, `Fecha de aprobación: ${v(x.antes.fecha_aprobacion)} → ${v(x.patch.fecha_aprobacion)}`);
+        if (x.patch.ronda_asignacion !== undefined) fila(x.id, `Ronda de asignación: «${(x.antes && x.antes.ronda_asignacion) || "sin ronda"}» → «${x.patch.ronda_asignacion}»`);
         if (x.patch.monto_subdere !== undefined) fila(x.id, "Monto SUBDERE: estaba sin dato, se completa con el del archivo");
       }
       for (const x of (res.promover || [])) fila(x.id, `Pasa de «por aprobar» al seguimiento de las URS${x.estado ? ` (estado → «${x.estado}»)` : ""}`);

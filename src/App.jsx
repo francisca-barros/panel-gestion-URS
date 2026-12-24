@@ -2665,6 +2665,26 @@ function HojaActualizaciones({ ctx }) {
   );
 }
 
+// Unifica nombres de comuna que difieren solo en tildes o mayúsculas (p. ej. «Requínoa» y «Requinoa») dentro de cada región.
+// Se queda con la variante que lleva tilde; si empatan, la que no está toda en mayúsculas y luego la más frecuente.
+function segUnificarComunas(pr) {
+  const grupos = new Map();
+  for (const p of pr) {
+    if (!p.comuna) continue;
+    const k = p.region_id + "|" + segNorm(p.comuna);
+    const g = grupos.get(k) || new Map(); g.set(p.comuna, (g.get(p.comuna) || 0) + 1); grupos.set(k, g);
+  }
+  const canon = new Map();
+  for (const [k, g] of grupos) {
+    if (g.size < 2) continue;
+    const puntaje = (nom) => [/[^\u0000-\u007f]/.test(nom) ? 1 : 0, nom === nom.toUpperCase() ? 0 : 1, g.get(nom)];
+    const mejor = [...g.keys()].sort((a, b) => { const A = puntaje(a), B = puntaje(b); return B[0] - A[0] || B[1] - A[1] || B[2] - A[2]; })[0];
+    canon.set(k, mejor);
+  }
+  if (!canon.size) return pr;
+  return pr.map(p => { const c = p.comuna && canon.get(p.region_id + "|" + segNorm(p.comuna)); return c && c !== p.comuna ? { ...p, comuna: c } : p; });
+}
+
 // Cortes semanales: los viernes a las 14:00. Devuelve los últimos n (del más reciente al más antiguo) que ya ocurrieron.
 function segCortesViernes(n = 8, ahora = new Date()) {
   const d = new Date(ahora.getTime()); d.setHours(14, 0, 0, 0);
@@ -3338,7 +3358,7 @@ function SeguimientoInner() {
       try {
         const opc = (t) => fetcher.fetchTable(t, "id").catch(() => []); // tablas de detalle: si aún no existen, el resto funciona igual
         const [reg, pr, an, lic, con, ep, ed] = await Promise.all([fetcher.fetchTable("regiones"), fetcher.fetchTable("seg_proyectos", "id"), fetcher.fetchTable("seg_anotaciones", "id"), opc("seg_licitaciones"), opc("seg_contratos"), opc("seg_estados_pago"), opc("seg_ediciones")]);
-        if (vivo) { setDatos({ reg, pr, an, lic, con, ep, ed }); setError(null); }
+        if (vivo) { setDatos({ reg, pr: segUnificarComunas(pr), an, lic, con, ep, ed }); setError(null); }
       } catch (e) { if (vivo) setError(segMsgError(e)); }
     })();
     return () => { vivo = false; };

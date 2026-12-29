@@ -1420,13 +1420,178 @@ function RegionPanel({ data, fetcher, regionId, onDataChanged }) {
   );
 }
 
+// ---------- Sesión de la persona (Supabase Auth) ----------
+const SEG_SESION = { token: null }; // se actualiza al ingresar y al renovar la sesión
+const SEG_LS = "panel_urs_sesion_v1";
+const segBaseUrl = (url) => url.trim().replace(/\/+$/, "").replace(/\/rest\/v1$/i, "");
+function segLeerSesion() { try { const j = JSON.parse(localStorage.getItem(SEG_LS) || "null"); return j && j.refresh_token ? j : null; } catch { return null; } }
+function segGuardarSesion(s) { try { if (s) localStorage.setItem(SEG_LS, JSON.stringify(s)); else localStorage.removeItem(SEG_LS); } catch { /* sin almacenamiento: la sesión dura solo mientras la pestaña esté abierta */ } }
+async function segAuth(base, key, ruta, cuerpo, metodo = "POST", token) {
+  const res = await fetch(`${base}/auth/v1/${ruta}`, { method: metodo, headers: { apikey: key, Authorization: `Bearer ${token || key}`, "Content-Type": "application/json" }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+  let j = null; try { j = await res.json(); } catch { /* respuesta vacía */ }
+  if (!res.ok) { const e = new Error((j && (j.msg || j.error_description || j.message)) || `HTTP ${res.status}`); e.status = res.status; e.code = j && (j.error_code || j.code); throw e; }
+  return j;
+}
+function segSesionDeRespuesta(j) {
+  const exp = j.expires_at || (Math.floor(Date.now() / 1000) + (j.expires_in || 3600));
+  return { token: j.access_token, refresh_token: j.refresh_token, expires_at: exp };
+}
+function segMsgLogin(e) {
+  if (e.status === 400 && /invalid|credential/i.test(e.message + " " + (e.code || ""))) return "Correo o contraseña incorrectos.";
+  if (e.status === 429) return "Demasiados intentos. Espera unos minutos y vuelve a probar.";
+  if (e.status === 422 && /password/i.test(e.message)) return "La contraseña no cumple los requisitos (mínimo 8 caracteres).";
+  if (/failed to fetch|network/i.test(e.message)) return "Sin conexión con el servidor. Revisa tu internet.";
+  return "No se pudo ingresar: " + e.message;
+}
+
+function PantallaIngreso({ onEntrar }) {
+  const [correo, setCorreo] = useState(""); const [clave, setClave] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  async function enviar(ev) {
+    ev.preventDefault(); setErr(""); setBusy(true);
+    try { await onEntrar(correo.trim().toLowerCase(), clave); } catch (e) { setErr(segMsgLogin(e)); setBusy(false); }
+  }
+  return (
+    <div style={{ fontFamily: "Arial, Helvetica, sans-serif", background: "#F7F9FB", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <form onSubmit={enviar} style={{ background: "white", borderRadius: 12, padding: 32, maxWidth: 400, width: "100%", boxShadow: "0 2px 12px rgba(15,41,66,0.08)" }}>
+        <div style={{ fontSize: 11, color: TEAL, fontWeight: 700, letterSpacing: 1.5, marginBottom: 4 }}>SUBDERE — DIVISIÓN DE MUNICIPALIDADES</div>
+        <h2 style={{ color: NAVY, fontSize: 20, margin: "0 0 4px" }}>Panel de Gestión URS</h2>
+        <p style={{ color: "#666", fontSize: 13, margin: "0 0 18px" }}>Ingresa con tu cuenta. Si no tienes una, pídesela a Gabinete.</p>
+        <label htmlFor="ing-c" style={{ fontSize: 12, fontWeight: 700, color: NAVY_SOFT, display: "block", marginBottom: 4 }}>Correo</label>
+        <input id="ing-c" type="email" autoComplete="username" required value={correo} onChange={e => setCorreo(e.target.value)} style={{ width: "100%", padding: "10px", borderRadius: 6, border: `1px solid ${LIGHTGRAY}`, marginBottom: 14, fontSize: 14, boxSizing: "border-box" }} />
+        <label htmlFor="ing-p" style={{ fontSize: 12, fontWeight: 700, color: NAVY_SOFT, display: "block", marginBottom: 4 }}>Contraseña</label>
+        <input id="ing-p" type="password" autoComplete="current-password" required value={clave} onChange={e => setClave(e.target.value)} style={{ width: "100%", padding: "10px", borderRadius: 6, border: `1px solid ${LIGHTGRAY}`, marginBottom: 14, fontSize: 14, boxSizing: "border-box" }} />
+        {err && <div role="alert" style={{ color: RED, fontSize: 13, marginBottom: 12 }}>{err}</div>}
+        <button type="submit" disabled={busy || !correo || !clave} style={{ width: "100%", padding: "11px", borderRadius: 8, border: "none", background: NAVY, color: "white", fontWeight: 700, fontSize: 14, cursor: busy ? "wait" : "pointer", opacity: busy || !correo || !clave ? 0.6 : 1 }}>{busy ? "Ingresando…" : "Ingresar"}</button>
+      </form>
+    </div>
+  );
+}
+
+function CambiarClave({ base, anonKey, onCerrar }) {
+  const [a, setA] = useState(""); const [b, setB] = useState(""); const [msg, setMsg] = useState(""); const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false);
+  async function guardar(ev) {
+    ev.preventDefault(); setMsg("");
+    if (a.length < 8) { setMsg("La contraseña debe tener al menos 8 caracteres."); return; }
+    if (a !== b) { setMsg("Las dos contraseñas no coinciden."); return; }
+    setBusy(true);
+    try { await segAuth(base, anonKey, "user", { password: a }, "PUT", SEG_SESION.token); setOk(true); setMsg("Contraseña cambiada. Úsala la próxima vez que ingreses."); }
+    catch (e) { setMsg(e.status === 422 ? "Esa contraseña no es válida o es igual a la anterior. Prueba con otra." : "No se pudo cambiar: " + e.message); }
+    setBusy(false);
+  }
+  const inp = { width: "100%", padding: "9px", borderRadius: 6, border: `1px solid ${LIGHTGRAY}`, marginBottom: 12, fontSize: 14, boxSizing: "border-box" };
+  return (
+    <div role="dialog" aria-label="Cambiar contraseña" style={{ position: "fixed", inset: 0, background: "rgba(15,41,66,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 16 }}>
+      <form onSubmit={guardar} style={{ background: "white", borderRadius: 12, padding: 24, maxWidth: 380, width: "100%", fontFamily: "Arial, Helvetica, sans-serif" }}>
+        <h3 style={{ color: NAVY, margin: "0 0 12px" }}>Cambiar contraseña</h3>
+        <label htmlFor="cc-a" style={{ fontSize: 12, fontWeight: 700, color: NAVY_SOFT }}>Nueva contraseña (mínimo 8 caracteres)</label>
+        <input id="cc-a" type="password" autoComplete="new-password" value={a} onChange={e => setA(e.target.value)} style={inp} />
+        <label htmlFor="cc-b" style={{ fontSize: 12, fontWeight: 700, color: NAVY_SOFT }}>Repite la nueva contraseña</label>
+        <input id="cc-b" type="password" autoComplete="new-password" value={b} onChange={e => setB(e.target.value)} style={inp} />
+        {msg && <div role="alert" style={{ color: ok ? "#1B7F4B" : RED, fontSize: 13, marginBottom: 10 }}>{msg}</div>}
+        <div style={{ display: "flex", gap: 8 }}>
+          {!ok && <button type="submit" disabled={busy} style={{ flex: 1, padding: 10, borderRadius: 8, border: "none", background: NAVY, color: "white", fontWeight: 700, cursor: "pointer" }}>{busy ? "Guardando…" : "Guardar"}</button>}
+          <button type="button" onClick={onCerrar} style={{ flex: 1, padding: 10, borderRadius: 8, border: `1px solid ${NAVY}`, background: "white", color: NAVY, fontWeight: 700, cursor: "pointer" }}>{ok ? "Cerrar" : "Cancelar"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// Puerta de acceso: nadie ve datos sin sesión. children recibe (usuario) con { nombre, rol, region_id }.
+function AuthGate({ children }) {
+  const envUrl = import.meta.env.VITE_SUPABASE_URL;
+  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  const [estado, setEstado] = useState("cargando"); // cargando | ingreso | sinPermiso | listo
+  const [usuario, setUsuario] = useState(null);
+  const [verClave, setVerClave] = useState(false);
+  const base = envUrl ? segBaseUrl(envUrl) : "";
+
+  const aplicar = (ses) => { SEG_SESION.token = ses ? ses.token : null; segGuardarSesion(ses); };
+  const salir = async (aviso) => {
+    const t = SEG_SESION.token;
+    aplicar(null); setUsuario(null); setEstado("ingreso");
+    if (t) { try { await segAuth(base, envKey, "logout?scope=local", null, "POST", t); } catch { /* ya se cerró en este equipo */ } }
+  };
+  const cargarPerfil = async () => {
+    const res = await fetch(`${base}/rest/v1/seg_usuarios?select=email,nombre,rol,region_id,activo&limit=1`, { headers: { apikey: envKey, Authorization: `Bearer ${SEG_SESION.token}` } });
+    if (!res.ok) throw new Error("perfil HTTP " + res.status);
+    const [fila] = await res.json();
+    if (!fila || fila.activo === false) { setEstado("sinPermiso"); return; }
+    setUsuario(fila); setEstado("listo");
+  };
+  const renovar = async () => {
+    const act = segLeerSesion(); if (!act) throw new Error("sin sesión");
+    const j = await segAuth(base, envKey, "token?grant_type=refresh_token", { refresh_token: act.refresh_token });
+    aplicar(segSesionDeRespuesta(j));
+  };
+
+  // Al abrir: recuperar la sesión guardada (renovándola si está por vencer)
+  useEffect(() => {
+    if (!envUrl || !envKey) return;
+    let vivo = true;
+    (async () => {
+      const g = segLeerSesion();
+      if (!g) { if (vivo) setEstado("ingreso"); return; }
+      try {
+        if (g.expires_at - Math.floor(Date.now() / 1000) > 60) SEG_SESION.token = g.token; else await renovar();
+        await cargarPerfil();
+      } catch { aplicar(null); if (vivo) setEstado("ingreso"); }
+    })();
+    return () => { vivo = false; };
+  }, []);
+
+  // Mantener la sesión viva: renovar un minuto antes de vencer y al volver a la pestaña
+  useEffect(() => {
+    if (estado !== "listo" && estado !== "sinPermiso") return;
+    const revisar = async () => {
+      const g = segLeerSesion(); if (!g) return;
+      if (g.expires_at - Math.floor(Date.now() / 1000) < 90) { try { await renovar(); } catch { salir(); } }
+    };
+    const id = setInterval(revisar, 30000);
+    const vis = () => { if (document.visibilityState === "visible") revisar(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", vis); };
+  }, [estado]);
+
+  async function entrar(correo, clave) {
+    const j = await segAuth(base, envKey, "token?grant_type=password", { email: correo, password: clave });
+    aplicar(segSesionDeRespuesta(j));
+    try { await cargarPerfil(); } catch (e) { aplicar(null); throw new Error("No se pudo leer tu perfil: " + e.message); }
+  }
+
+  if (!envUrl || !envKey) return children(null); // sin configuración de Supabase (pruebas locales): se comporta como antes
+  if (estado === "cargando") return <div style={{ padding: 20, fontFamily: "Arial", color: NAVY }}>Cargando…</div>;
+  if (estado === "ingreso") return <PantallaIngreso onEntrar={entrar} />;
+  if (estado === "sinPermiso") return (
+    <div style={{ fontFamily: "Arial, Helvetica, sans-serif", maxWidth: 440, margin: "80px auto", padding: 20, textAlign: "center" }}>
+      <h2 style={{ color: NAVY }}>Tu cuenta aún no está habilitada</h2>
+      <p style={{ color: "#555", fontSize: 14 }}>Tu correo existe, pero no figura como usuario autorizado de este panel (o fue desactivado). Escríbele a Gabinete para que lo habiliten.</p>
+      <button type="button" onClick={() => salir()} style={{ padding: "9px 18px", borderRadius: 8, border: "none", background: NAVY, color: "white", fontWeight: 700, cursor: "pointer" }}>Salir</button>
+    </div>
+  );
+  const rolTxt = usuario.rol === "gabinete" ? "Gabinete" : usuario.rol === "presidencia" ? "Presidencia" : "URS";
+  return (
+    <>
+      <style>{"@media print{.sesion-barra{display:none!important}}"}</style>
+      <div className="sesion-barra" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "6px 14px", background: "#EEF2F6", fontFamily: "Arial, Helvetica, sans-serif", fontSize: 12.5, color: NAVY }}>
+        <span>{usuario.nombre} · {rolTxt}</span>
+        <button type="button" onClick={() => setVerClave(true)} style={{ border: "none", background: "none", color: NAVY, textDecoration: "underline", cursor: "pointer", fontSize: 12.5, padding: 4 }}>Cambiar contraseña</button>
+        <button type="button" onClick={() => salir()} style={{ border: `1px solid ${NAVY}`, background: "white", color: NAVY, borderRadius: 6, cursor: "pointer", fontSize: 12.5, padding: "4px 10px", fontWeight: 700 }}>Cerrar sesión</button>
+      </div>
+      {verClave && <CambiarClave base={base} anonKey={envKey} onCerrar={() => setVerClave(false)} />}
+      {children(usuario)}
+    </>
+  );
+}
+
 // ---------- Cliente mínimo vía fetch (sin librería externa) ----------
 function makeSupabaseFetcher(url, key) {
   // Normaliza la URL: acepta tanto "https://xxx.supabase.co" como
   // "https://xxx.supabase.co/rest/v1" (con o sin barra final) — evita el error
   // "Invalid path specified" por duplicar /rest/v1 si el usuario ya lo incluyó.
   const base = url.trim().replace(/\/+$/, "").replace(/\/rest\/v1$/i, "");
-  const headers = { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+  // La clave pública (anon) solo identifica el proyecto; lo que da acceso a los datos es la sesión de la persona (SEG_SESION.token).
+  const headers = { apikey: key, get Authorization() { return `Bearer ${SEG_SESION.token || key}`; }, "Content-Type": "application/json" };
 
   // Lee la tabla completa por tramos de 1.000 filas (Supabase corta cada respuesta en 1.000)
   async function fetchTable(table, order) {
@@ -3310,7 +3475,7 @@ function HojaCD({ ctx }) {
   );
 }
 
-function SeguimientoInner() {
+function SeguimientoInner({ usuario }) {
   const envUrl = import.meta.env.VITE_SUPABASE_URL;
   const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
   const [creds, setCreds] = useState(envUrl && envKey ? { url: envUrl, key: envKey } : null);
@@ -3318,7 +3483,9 @@ function SeguimientoInner() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [tick, setTick] = useState(0);
-  const [as, setAs] = useState(""); // siempre se pregunta «¿Quién eres?» al entrar (no se recuerda la elección)
+  // Con sesión iniciada, el perfil sale de la cuenta (no se elige). Sin sesión (pruebas locales) se pregunta «¿Quién eres?».
+  const asDeUsuario = (u) => (!u ? "" : u.rol === "gabinete" ? "gab" : u.rol === "presidencia" ? "pres" : u.region_id);
+  const [as, setAs] = useState(asDeUsuario(usuario));
   const [pv, setPv] = useState(""); // Presidencia: segunda selección ("preavs" | "otros")
   const [drill, setDrill] = useState(null);
   const [flt, setFlt] = useState("all");
@@ -3415,7 +3582,7 @@ function SeguimientoInner() {
 
   const elegir = (a) => { setAs(a); setPv(""); setDrill(null); setLim(25); setFlt("all"); setQ(""); setCom(""); setEtp(""); setPrg(""); window.scrollTo(0, 0); };
   const elegirPv = (v) => { setPv(v); setDrill(null); setHoja(null); window.scrollTo(0, 0); };
-  const cambiar = () => { setAs(""); setPv(""); setDrill(null); setHoja(null); };
+  const cambiar = () => { if (usuario) return; setAs(""); setPv(""); setDrill(null); setHoja(null); };
   const mostrarToast = (msg, undo) => { setToast({ msg, undo }); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 8000); };
   const recargar = () => setTick(t => t + 1);
   const descargarInformeSem = () => {
@@ -3431,7 +3598,7 @@ function SeguimientoInner() {
   const patchAn = (id, patch) => setDatos(d => ({ ...d, an: d.an.map(a => (a.id === id ? { ...a, ...patch } : a)) }));
   const patchPr = (id, patch) => setDatos(d => ({ ...d, pr: d.pr.map(p => (p.id === id ? { ...p, ...patch } : p)) }));
   const perfil = as === "pres" ? "presidencia" : esGab ? "gabinete" : as;
-  const autor = quien(as);
+  const autor = usuario ? `${usuario.nombre} (${usuario.rol === "urs" ? "URS " + labelReg(as) : usuario.rol === "presidencia" ? "Presidencia" : "Gabinete"})` : quien(as);
 
   async function nuevaAnotacion(it, campos) {
     const [fila] = await fetcher.insertRow("seg_anotaciones", { proyecto_id: it.p.id, autor, perfil, ...campos });
@@ -4123,8 +4290,8 @@ function SeguimientoInner() {
         <div className="top"><h1>Seguimiento de proyectos asignados</h1></div>
         {asValido && (
           <div className="who">
-            <span>Estás como: <b>{quien(as)}</b></span>
-            <button type="button" className="btn sm" onClick={cambiar}>Cambiar</button>
+            <span>Estás como: <b>{usuario ? usuario.nombre + " · " + (as === "gab" ? "Gabinete" : as === "pres" ? "Presidencia" : "Región de " + labelReg(as)) : quien(as)}</b></span>
+            {!usuario && <button type="button" className="btn sm" onClick={cambiar}>Cambiar</button>}
             {as === "pres" && pv && <><span>Vista: <b>{pv === "preavs" ? "PREAVS" : "OTROS (sin PREAVS)"}</b></span><button type="button" className="btn sm" onClick={() => elegirPv("")}>Cambiar vista</button></>}
             {esGab && !simple && <button type="button" className="btn sm" onClick={() => { window.location.hash = ""; }}>← Volver al panel de gestión</button>}
           </div>
@@ -4224,7 +4391,7 @@ export default function PanelURS() {
   }, []);
   return (
     <ErrorBoundary>
-      {hash === "#seguimiento" ? <SeguimientoInner /> : <PanelURSInner />}
+      <AuthGate>{(usuario) => (hash === "#seguimiento" ? <SeguimientoInner usuario={usuario} /> : <PanelURSInner usuario={usuario} />)}</AuthGate>
     </ErrorBoundary>
   );
 }

@@ -3540,6 +3540,7 @@ function SeguimientoInner({ usuario }) {
   const [cdReg, setCdReg] = useState(false); // vista de región: solo proyectos Chile Despega
   const [semTanda, setSemTanda] = useState("todas"); // todas | 1 | 2
   const [semCorteSel, setSemCorteSel] = useState(""); // corte de referencia para la variación en licitación ("" = el de la semana anterior)
+  const [semSoloPreavs, setSemSoloPreavs] = useState(false); // semáforo de Gabinete: solo los PREAVS
   const [semPreavs, setSemPreavs] = useState(true); // incluir los PREAVS en el semáforo (apagado = solo PMU y PMB)
   const [semReg, setSemReg] = useState(""); // región del semáforo por comuna
   const [semQ, setSemQ] = useState(""); // búsqueda de comuna en el semáforo
@@ -3760,7 +3761,7 @@ function SeguimientoInner({ usuario }) {
     const nSR = activos.filter(x => x.p.chile_despega && x.p.solo_resumen).length;
     // Semáforo Chile Despega: se recalcula en vivo con lo que hay en el panel (todos los Chile Despega, incluidos los «por aprobar»)
     const tandaDe = (p) => { const r = segNorm(p.ronda_asignacion || ""); return r.includes("1era") ? "1" : r.includes("2da") ? "2" : "0"; };
-    const baseS0 = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)].filter(x => semPreavs || (as === "pres" && !!pv) || segGrupoProg(x.p) !== "PREAVS") : [];
+    const baseS0 = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)].filter(x => semSoloPreavs ? segGrupoProg(x.p) === "PREAVS" : (semPreavs || (as === "pres" && !!pv) || segGrupoProg(x.p) !== "PREAVS")) : [];
     const nPreavsSem = esGab ? [...activos.filter(x => x.p.chile_despega), ...itemsSR.filter(x => x.p.chile_despega)].filter(x => segGrupoProg(x.p) === "PREAVS").length : 0;
     const nTanda = { "1": 0, "2": 0, "0": 0 }; baseS0.forEach(x => { nTanda[tandaDe(x.p)]++; });
     const baseS = semTanda === "todas" ? baseS0 : baseS0.filter(x => tandaDe(x.p) === semTanda);
@@ -3961,12 +3962,16 @@ function SeguimientoInner({ usuario }) {
         })()}
         </section>
         {esGab && (verSem || simple) && <section id="seg-semaforo" className="gsec gsec-sem" aria-labelledby="gs-sem">
-          <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>{simple ? "Semáforo PREAVS" : "Semáforo Chile Despega"} · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}{semPreavs || (as === "pres" && pv) ? "" : " · solo PMU y PMB"}</h2>
+          <h2 id="gs-sem"><span className="gnum" aria-hidden="true">{sNum.sem}</span>{simple || semSoloPreavs ? "Semáforo PREAVS" : "Semáforo Chile Despega"} · avance por región{semTanda === "1" ? " · 1ª tanda" : semTanda === "2" ? " · 2ª tanda" : ""}{semSoloPreavs || semPreavs || (as === "pres" && pv) ? "" : " · solo PMU y PMB"}</h2>
           <p className="solo-print meta">Datos al {fmtFecha(new Date().toISOString().slice(0, 10))} · Variación en licitación respecto del corte del {fmtCorte(semCorte)} · Fuente: Panel de Gestión URS, SUBDERE.</p>
           <p className="no-print"><button type="button" className="btn" onClick={descargarInformeSem}>⤓ Descargar informe (PDF)</button> <span className="meta">Se abre la ventana de impresión: elige «Guardar como PDF».</span></p>
           <div className="chips no-print" role="group" aria-label="Tanda" style={{ marginBottom: 8 }}>
             {[["todas", "Ambas tandas"], ["1", "1ª tanda"], ["2", "2ª tanda"]].map(([k, l]) => <button key={k} type="button" className="chip" aria-pressed={semTanda === k} onClick={() => setSemTanda(k)}>{l}</button>)}
-            {!(as === "pres" && pv) && <button type="button" className="chip" aria-pressed={semPreavs} style={{ marginLeft: 12 }} title={semPreavs ? "Incluidos: PMU + PMB + PREAVS. Toca para ver solo PMU y PMB" : "Excluidos: solo PMU y PMB. Toca para incluir los PREAVS"} onClick={() => setSemPreavs(v => !v)}>{semPreavs ? "✔ Incluye PREAVS" : "Sin PREAVS (solo PMU y PMB)"}{nPreavsSem > 0 ? ` · ${nPreavsSem}` : ""}</button>}
+            {!(as === "pres" && pv) && <span role="group" aria-label="Programas incluidos" style={{ marginLeft: 12, display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+              <button type="button" className="chip" aria-pressed={!semSoloPreavs && semPreavs} title="PMU + PMB + PREAVS" onClick={() => { setSemSoloPreavs(false); setSemPreavs(true); }}>Con PREAVS</button>
+              <button type="button" className="chip" aria-pressed={!semSoloPreavs && !semPreavs} title="Solo PMU y PMB" onClick={() => { setSemSoloPreavs(false); setSemPreavs(false); }}>Sin PREAVS (solo PMU y PMB)</button>
+              <button type="button" className="chip" aria-pressed={semSoloPreavs} title="Solo los proyectos PREAVS" onClick={() => setSemSoloPreavs(true)}>Solo PREAVS{nPreavsSem > 0 ? ` · ${nPreavsSem}` : ""}</button>
+            </span>}
           </div>
           <p className="no-print meta" style={{ margin: "0 0 8px" }}><label htmlFor="seg-corte">Variación en licitación: comparar con el corte del </label>
             <select id="seg-corte" value={semCorte.toISOString()} onChange={e => setSemCorteSel(e.target.value)}>{cortes.map(c => <option key={c.toISOString()} value={c.toISOString()}>{fmtCorte(c)}{c.getTime() === corteDef.getTime() ? " (semana anterior)" : ""}</option>)}</select></p>
@@ -4324,6 +4329,7 @@ function SeguimientoInner({ usuario }) {
           <div className="who">
             <span>Estás como: <b>{usuario ? usuario.nombre + " · " + (as === "gab" ? "Gabinete" : as === "pres" ? "Presidencia" : "Región de " + labelReg(as)) : quien(as)}</b></span>
             {!usuario && <button type="button" className="btn sm" onClick={cambiar}>Cambiar</button>}
+            {usuario && usuario.rol === "gabinete" && (as === "gab" ? <button type="button" className="btn sm" onClick={() => elegir("pres")}>Ver vista Presidencia</button> : as === "pres" ? <button type="button" className="btn sm" onClick={() => elegir("gab")}>Volver a Gabinete</button> : null)}
             {as === "pres" && pv && <><span>Vista: <b>{pv === "preavs" ? "PREAVS" : "OTROS (sin PREAVS)"}</b></span><button type="button" className="btn sm" onClick={() => elegirPv("")}>Cambiar vista</button></>}
             {esGab && !simple && <button type="button" className="btn sm" onClick={() => { window.location.hash = ""; }}>← Volver al panel de gestión</button>}
           </div>

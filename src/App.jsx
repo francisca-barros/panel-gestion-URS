@@ -2618,9 +2618,15 @@ function HojaEditar({ ctx, id }) {
   const [nombre, setNombre] = useState(p ? p.nombre || "" : "");
   const [monto, setMonto] = useState(p && p.monto_subdere != null ? String(p.monto_subdere) : "");
   const [codigo, setCodigo] = useState(p ? p.codigo || "" : "");
+  const rondaHoy = p ? (p.ronda_asignacion || "").trim() : "";
+  const tandaHoy = segNorm(rondaHoy).includes("chile despega") ? (segNorm(rondaHoy).includes("1era") ? "1" : segNorm(rondaHoy).includes("2da") ? "2" : "") : "";
+  const [tanda, setTanda] = useState(tandaHoy); // solo Gabinete, solo proyectos Chile Despega
+  const RONDA_TANDA = { "1": "Plan Chile Despega - 1era", "2": "Plan Chile Despega - 2da" };
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   if (!p) return null;
+  const editaTanda = !!ctx.esGab && !!p.chile_despega;
+  const pisaRonda = editaTanda && tanda && tanda !== tandaHoy && rondaHoy && !segNorm(rondaHoy).includes("chile despega");
   const comunasReg = [...new Set(datos.pr.filter(x => x.region_id === p.region_id).map(x => x.comuna))].sort((a, b) => a.localeCompare(b, "es"));
   const programas = [...new Set([...SEG_PROGRAMAS_MANUAL, ...datos.pr.map(x => x.programa).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "es"));
   async function guardar() {
@@ -2638,6 +2644,7 @@ function HojaEditar({ ctx, id }) {
     const mNuevo = Number.isFinite(m) ? m : null;
     if (mNuevo !== (p.monto_subdere == null ? null : Number(p.monto_subdere))) patch.monto_subdere = mNuevo;
     if ((cod || null) !== (p.codigo || null)) patch.codigo = cod || null;
+    if (editaTanda && tanda && tanda !== tandaHoy) patch.ronda_asignacion = RONDA_TANDA[tanda];
     if (!Object.keys(patch).length) { setHoja(null); return; }
     setBusy(true); setErr("");
     try {
@@ -2663,6 +2670,13 @@ function HojaEditar({ ctx, id }) {
       <div className="fld"><label htmlFor="seg-e-mon">Monto SUBDERE en pesos</label><input type="text" inputMode="numeric" id="seg-e-mon" value={monto} onChange={e => setMonto(e.target.value)} /></div>
       <div className="fld"><label htmlFor="seg-e-cod">Código del proyecto</label><input type="text" id="seg-e-cod" value={codigo} onChange={e => setCodigo(e.target.value)} autoComplete="off" placeholder="Si aún no lo tiene, déjalo vacío" />
         <p className="meta">Cuidado: el código es lo que usa el panel para reconocer el proyecto al cargar un Excel. Si lo cambias, el próximo Excel con el código antiguo lo agregaría como un proyecto nuevo.</p></div>
+      {editaTanda && <div className="fld"><label htmlFor="seg-e-tan">Tanda Chile Despega</label>
+        <select id="seg-e-tan" value={tanda} onChange={e => setTanda(e.target.value)}>
+          <option value="">{tandaHoy ? "—" : "Sin tanda (no cambiar)"}</option>
+          <option value="1">1ª tanda</option>
+          <option value="2">2ª tanda</option>
+        </select>
+        {pisaRonda && <p className="meta" style={{ color: "#B7791F" }}>⚠ Hoy su ronda de asignación es «{rondaHoy}». La tanda se guarda en ese mismo dato, así que se reemplazará.</p>}</div>}
       {err && <p className="meta" style={{ color: "var(--alert)", fontWeight: 700 }}>{err}</p>}
       <div className="actions"><button type="button" className="btn main" disabled={busy} onClick={guardar}>{busy ? "Guardando…" : "Guardar cambios"}</button><button type="button" className="btn" onClick={() => setHoja(null)}>Cancelar</button></div>
     </Hoja>

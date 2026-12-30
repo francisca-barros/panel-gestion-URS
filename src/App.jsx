@@ -3444,6 +3444,8 @@ function HojaCD({ ctx }) {
   const [txt, setTxt] = useState("");
   const [reemplazar, setReemplazar] = useState(false);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [tanda, setTanda] = useState(""); // "" = no cambiar | "1" | "2": la tanda se guarda en la ronda de asignación
+  const RONDA_TANDA = { "1": "Plan Chile Despega - 1era", "2": "Plan Chile Despega - 2da" };
   const porCodigo = {};
   for (const p of datos.pr) if (p.codigo) porCodigo[p.codigo] = p;
   const codigos = [...new Set(txt.split(/[\n\r\t;]+/).map(s => s.trim()).filter(Boolean))];
@@ -3451,6 +3453,9 @@ function HojaCD({ ctx }) {
   const aMarcar = hallados.map(c => porCodigo[c]).filter(p => !p.chile_despega);
   const idsLista = new Set(hallados.map(c => porCodigo[c].id));
   const aQuitar = reemplazar ? datos.pr.filter(p => p.chile_despega && !idsLista.has(p.id)) : [];
+  const aTanda = tanda ? hallados.map(c => porCodigo[c]).filter(p => (p.ronda_asignacion || "").trim() !== RONDA_TANDA[tanda]) : [];
+  const pisan = aTanda.filter(p => (p.ronda_asignacion || "").trim() && !segNorm(p.ronda_asignacion).includes("chile despega"));
+  const rondasPisadas = [...new Set(pisan.map(p => p.ronda_asignacion.trim()))];
   async function parchar(ids, valor) {
     for (let i = 0; i < ids.length; i += 150) await fetcher.updateWhere("seg_proyectos", `id=in.(${ids.slice(i, i + 150).join(",")})`, { chile_despega: valor });
   }
@@ -3459,7 +3464,12 @@ function HojaCD({ ctx }) {
     try {
       await parchar(aMarcar.map(p => p.id), true); patchPrVarios(aMarcar.map(p => p.id), true);
       await parchar(aQuitar.map(p => p.id), false); patchPrVarios(aQuitar.map(p => p.id), false);
-      setHoja(null); mostrarToast(`Listo: ${aMarcar.length} marcados${aQuitar.length ? `, ${aQuitar.length} desmarcados` : ""}.`);
+      if (aTanda.length) {
+        const ids = aTanda.map(p => p.id);
+        for (let i = 0; i < ids.length; i += 150) await fetcher.updateWhere("seg_proyectos", `id=in.(${ids.slice(i, i + 150).join(",")})`, { ronda_asignacion: RONDA_TANDA[tanda] });
+        if (ctx.recargar) ctx.recargar();
+      }
+      setHoja(null); mostrarToast(`Listo: ${aMarcar.length} marcados${aQuitar.length ? `, ${aQuitar.length} desmarcados` : ""}${aTanda.length ? `, ${aTanda.length} asignados a la ${tanda}ª tanda` : ""}.`);
     } catch (e) { setErr(segMsgError(e)); setBusy(false); }
   }
   return (
@@ -3468,9 +3478,17 @@ function HojaCD({ ctx }) {
       <p className="meta">Pega aquí los códigos de los proyectos (uno por línea; puedes copiar la columna desde Excel). Hoy hay {datos.pr.filter(p => p.chile_despega).length} marcados.</p>
       <div className="fld"><label htmlFor="cd-t">Códigos de proyecto</label><textarea id="cd-t" style={{ minHeight: 160 }} value={txt} onChange={e => setTxt(e.target.value)} /></div>
       {codigos.length > 0 && <p className="meta">{codigos.length} códigos leídos: <b>{hallados.length}</b> existen en el panel ({aMarcar.length} se marcarán ahora, el resto ya estaba marcado) y <b>{noHallados.length}</b> no existen{noHallados.length > 0 ? `: ${noHallados.slice(0, 8).join(", ")}${noHallados.length > 8 ? "…" : ""}` : ""}.</p>}
+      <div className="fld"><label htmlFor="cd-ta">Tanda de estos proyectos</label>
+        <select id="cd-ta" value={tanda} onChange={e => setTanda(e.target.value)}>
+          <option value="">No cambiar la tanda</option>
+          <option value="1">1ª tanda</option>
+          <option value="2">2ª tanda</option>
+        </select></div>
+      {tanda && hallados.length > 0 && <p className="meta">{aTanda.length} proyecto{aTanda.length === 1 ? "" : "s"} quedará{aTanda.length === 1 ? "" : "n"} en la {tanda}ª tanda{hallados.length - aTanda.length > 0 ? ` (${hallados.length - aTanda.length} ya estaba${hallados.length - aTanda.length === 1 ? "" : "n"} en ella)` : ""}.</p>}
+      {pisan.length > 0 && <p className="meta" style={{ color: "#B7791F" }}>⚠ {pisan.length} de ellos {pisan.length === 1 ? "tiene" : "tienen"} hoy otra ronda de asignación ({rondasPisadas.slice(0, 4).join("; ")}{rondasPisadas.length > 4 ? "…" : ""}). La tanda se guarda en ese mismo dato, así que esa ronda se reemplazará.</p>}
       <label className="opt" style={{ minHeight: 44 }}><input type="checkbox" checked={reemplazar} onChange={e => setReemplazar(e.target.checked)} /><span>Quitar la marca a los que no estén en esta lista{reemplazar && aQuitar.length > 0 ? ` (se desmarcarán ${aQuitar.length})` : ""}</span></label>
       {segErr(err)}
-      <div className="actions"><button type="button" className="btn main" disabled={busy || (aMarcar.length === 0 && aQuitar.length === 0)} onClick={aplicar}>{busy ? "Guardando…" : "Aplicar"}</button><button type="button" className="btn" onClick={() => setHoja(null)}>Cancelar</button></div>
+      <div className="actions"><button type="button" className="btn main" disabled={busy || (aMarcar.length === 0 && aQuitar.length === 0 && aTanda.length === 0)} onClick={aplicar}>{busy ? "Guardando…" : "Aplicar"}</button><button type="button" className="btn" onClick={() => setHoja(null)}>Cancelar</button></div>
     </Hoja>
   );
 }
